@@ -111,9 +111,9 @@ func TestCreateHandler(t *testing.T) {
 	body := CreateRequest{
 		Title:            "meeting",
 		OnDate:           date,
-		Duration:         3600,
+		Duration:         int64(time.Hour / time.Second),
 		Description:      "discuss plans",
-		NotificateBefore: time.Hour,
+		NotificateBefore: int64(time.Hour / time.Second),
 	}
 
 	rec := doRequest(t, env, http.MethodPost, createPath, testUserID, body)
@@ -126,8 +126,8 @@ func TestCreateHandler(t *testing.T) {
 	require.Equal(t, testUserID, resp.Data.UserID)
 	require.Equal(t, body.Title, resp.Data.Title)
 	require.Equal(t, body.Description, resp.Data.Description)
-	require.Equal(t, body.NotificateBefore, resp.Data.NotificateBefore)
-	require.Equal(t, time.Hour, resp.Data.Duration)
+	require.Equal(t, int64(time.Hour/time.Second), int64(resp.Data.NotificateBefore))
+	require.Equal(t, int64(time.Hour/time.Second), int64(resp.Data.Duration))
 	require.True(t, date.Equal(resp.Data.OnDate))
 
 	t.Run("busy date", func(t *testing.T) {
@@ -146,9 +146,11 @@ func TestCreateHandler(t *testing.T) {
 }
 
 func TestUpdateHandler(t *testing.T) {
+	requestUser := 1000
+
 	env := newTestEnv(t, nil)
 	oldDate := time.Date(2031, time.April, 1, 9, 0, 0, 0, time.UTC)
-	eventID := createEvent(t, env, "old title", oldDate, 1000)
+	eventID := createEvent(t, env, "old title", oldDate, requestUser)
 
 	newDate := oldDate.AddDate(0, 0, 1)
 	body := UpdateRequest{
@@ -156,13 +158,13 @@ func TestUpdateHandler(t *testing.T) {
 		CreateRequest: CreateRequest{
 			Title:            "new title",
 			OnDate:           newDate,
-			Duration:         120,
+			Duration:         int64(time.Minute/time.Second) * 2,
 			Description:      "updated description",
-			NotificateBefore: 2 * time.Hour,
+			NotificateBefore: int64(time.Hour / time.Second),
 		},
 	}
 
-	rec := doRequest(t, env, http.MethodPost, updatePath, testUserID, body)
+	rec := doRequest(t, env, http.MethodPost, updatePath, requestUser, body)
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	resp := decodeResponse[storage.Event](t, rec)
@@ -170,24 +172,49 @@ func TestUpdateHandler(t *testing.T) {
 	require.Equal(t, eventID, resp.Data.ID)
 	require.Equal(t, body.Title, resp.Data.Title)
 	require.Equal(t, body.Description, resp.Data.Description)
-	require.Equal(t, body.NotificateBefore, resp.Data.NotificateBefore)
-	require.Equal(t, 2*time.Minute, resp.Data.Duration)
+	require.Equal(t, int64(time.Minute/time.Second)*2, int64(resp.Data.Duration))
+	require.Equal(t, int64(time.Hour/time.Second), int64(resp.Data.NotificateBefore))
 	require.True(t, newDate.Equal(resp.Data.OnDate))
 
 	stored, err := env.repo.GetByID(t.Context(), eventID)
 	require.NoError(t, err)
 	require.Equal(t, body.Title, stored.Title)
 	require.Equal(t, body.Description, stored.Description)
-	require.Equal(t, body.NotificateBefore, stored.NotificateBefore)
-	require.Equal(t, 2*time.Minute, stored.Duration)
+	require.Equal(t, time.Minute*2, stored.Duration)
+	require.Equal(t, time.Hour, stored.NotificateBefore)
+}
+
+func TestUpdateByWrongUserHandler(t *testing.T) {
+	eventUser := 1000
+	requestUser := 2000
+
+	env := newTestEnv(t, nil)
+	oldDate := time.Date(2031, time.April, 1, 9, 0, 0, 0, time.UTC)
+	eventID := createEvent(t, env, "old title", oldDate, eventUser)
+
+	newDate := oldDate.AddDate(0, 0, 1)
+	body := UpdateRequest{
+		ID: eventID,
+		CreateRequest: CreateRequest{
+			Title:            "new title",
+			OnDate:           newDate,
+			Duration:         int64(time.Minute/time.Second) * 2,
+			Description:      "updated description",
+			NotificateBefore: int64(time.Hour / time.Second),
+		},
+	}
+
+	rec := doRequest(t, env, http.MethodPost, updatePath, requestUser, body)
+	require.Equal(t, http.StatusForbidden, rec.Code)
 }
 
 func TestDeleteHandler(t *testing.T) {
 	env := newTestEnv(t, nil)
 	date := time.Date(2033, time.June, 1, 12, 0, 0, 0, time.UTC)
-	eventID := createEvent(t, env, "to delete", date, 2000)
+	eventUserID := 100
+	eventID := createEvent(t, env, "to delete", date, eventUserID)
 
-	rec := doRequest(t, env, http.MethodPost, deletePath, testUserID, DeleteRequest{ID: eventID})
+	rec := doRequest(t, env, http.MethodPost, deletePath, eventUserID, DeleteRequest{ID: eventID})
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	resp := decodeResponse[storage.Event](t, rec)
@@ -197,13 +224,22 @@ func TestDeleteHandler(t *testing.T) {
 	require.ErrorIs(t, err, storage.ErrNotFound)
 
 	t.Run("unknown id", func(t *testing.T) {
-		rec := doRequest(t, env, http.MethodPost, deletePath, testUserID, DeleteRequest{ID: "missing"})
+		rec := doRequest(t, env, http.MethodPost, deletePath, eventUserID, DeleteRequest{ID: "missing"})
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 
 		resp := decodeResponse[storage.Event](t, rec)
 		require.False(t, resp.Success)
 		require.Contains(t, resp.Error, storage.ErrNotFound.Error())
 	})
+}
+
+func TestDeleteByWrongUserHandler(t *testing.T) {
+	env := newTestEnv(t, nil)
+	date := time.Date(2033, time.June, 1, 12, 0, 0, 0, time.UTC)
+	eventUserID := 100
+	eventID := createEvent(t, env, "to delete", date, eventUserID)
+	rec := doRequest(t, env, http.MethodPost, deletePath, testUserID, DeleteRequest{ID: eventID})
+	require.Equal(t, http.StatusForbidden, rec.Code)
 }
 
 func TestGetEventsHandler(t *testing.T) {

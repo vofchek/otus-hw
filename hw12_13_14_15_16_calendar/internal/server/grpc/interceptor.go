@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 )
 
@@ -17,10 +18,11 @@ func LogInterceptor(logg Logger) grpc.UnaryServerInterceptor {
 		result, err := handler(ctx, req)
 
 		meta, _ := metadata.FromIncomingContext(ctx)
+		peer, _ := peer.FromContext(ctx)
 
 		logg.Info(
 			fmt.Sprintf(`%s [%s] %s %s %s %d %d %s`,
-				"-",                             // IP клиента
+				peer.Addr,                       // IP клиента
 				time.Now().Format(time.RFC3339), // дата и время запроса
 				"-",                             // метод
 				info.FullMethod,                 // path

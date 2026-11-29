@@ -17,8 +17,10 @@ service EventsService {
 message CreateRequest {
     string title = 1;
     google.protobuf.Timestamp on_date = 2;
+    // продолжительность напоминания в секундах
     int64 duration = 3;
     string description = 4;
+    // отсечка напоминания в секундах до начала
     int64 notificate_before = 5;
 }
 
@@ -30,8 +32,10 @@ message UpdateRequest {
     string id = 1;
     string title = 2;
     google.protobuf.Timestamp on_date = 3;
+    // продолжительность напоминания в секундах
     int64 duration = 4;
     string description = 5;
+    // отсечка напоминания в секундах до начала
     int64 notificate_before = 6;
 }
 
@@ -74,8 +78,10 @@ message Event {
     string id = 1;
 	string title = 2;
 	google.protobuf.Timestamp on_date = 3;
+    // продолжительность напоминания в секундах
 	int64 duration = 4;
 	string description = 5;
-	int64 user_id = 6;
-	int64 notificate_before = 7;
+	int64 user_id = 6;    
+    // отсечка напоминания в секундах до начала
+	int64 notificate_before = 7; 
 }

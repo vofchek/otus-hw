@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/app"
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage"
 )
 
@@ -37,6 +38,7 @@ type Application interface {
 
 	UpdateEvent(
 		ctx context.Context,
+		userID int,
 		id string,
 		title string,
 		onDate time.Time,
@@ -45,7 +47,7 @@ type Application interface {
 		notificateBefore time.Duration,
 	) (storage.Event, error)
 
-	DeleteEvent(ctx context.Context, id string) error
+	DeleteEvent(ctx context.Context, userID int, id string) error
 
 	GetOnDate(ctx context.Context, userID int, date time.Time) ([]storage.Event, error)
 	GetOnWeek(ctx context.Context, userID int, date time.Time) ([]storage.Event, error)
@@ -111,8 +113,7 @@ func (s *Server) Stop(ctx context.Context) error {
 func (s *Server) indexHandler(w http.ResponseWriter, r *http.Request) {
 	_ = r.Context()
 
-	w.Header().Add("Content-Type", "application/json")
-	w.Write([]byte(`{success: true}`))
+	writeResponse(w, "this is index page", nil)
 }
 
 // структура ответа.
@@ -122,12 +123,55 @@ type Response struct {
 	Error   string `json:"error"`
 }
 
+// структура модифицированного события, чтобы была возможность подготовить данные для json.
+type JSONEvent struct {
+	storage.Event
+	Duration         int64 `json:"duration"`
+	NotificateBefore int64 `json:"notificateBefore"`
+}
+
+func makeJSONEvent(event storage.Event) (mappedEvent *JSONEvent) {
+	mappedEvent = &JSONEvent{
+		Event:            event,
+		Duration:         int64(event.Duration / time.Second),
+		NotificateBefore: int64(event.NotificateBefore / time.Second),
+	}
+
+	return
+}
+
+func makeJSONEventSlice(events []storage.Event) (mappedEvents []*JSONEvent) {
+	mappedEvents = make([]*JSONEvent, len(events))
+	for i := range events {
+		mappedEvents[i] = makeJSONEvent(events[i])
+	}
+	return
+}
+
+// Возвращает слайс входныз данных, которые можно распарсить в запрос.
+// При ошибке чтения записывает 500 код в ответ и возвращает ошибку.
+func (s *Server) readRequest(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	buf, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte("cant read body request"))
+		s.Logger.Error(fmt.Sprintf("cant read input, err: %v", err))
+		return nil, err
+	}
+
+	return buf, nil
+}
+
 // формирует ответ и записывает http код.
 func writeResponse(w http.ResponseWriter, data any, err error) {
 	var resp Response
 	if err != nil {
 		resp = Response{Success: false, Error: err.Error()}
-		w.WriteHeader(http.StatusInternalServerError)
+		if errors.Is(err, app.ErrAccessDenied) {
+			w.WriteHeader(http.StatusForbidden)
+		} else {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
 	} else {
 		resp = Response{Success: true, Data: data}
 	}
@@ -138,6 +182,7 @@ func writeResponse(w http.ResponseWriter, data any, err error) {
 		return
 	}
 
+	w.Header().Add("Content-Type", "application/json")
 	w.Write(respStr)
 }
 
@@ -152,13 +197,14 @@ func getUserID(r *http.Request) (int, error) {
 
 // обработчик создания.
 type CreateRequest struct {
-	Title            string        `json:"title"`
-	OnDate           time.Time     `json:"onDate"`
-	Duration         int64         `json:"duration"`
-	Description      string        `json:"description"`
-	NotificateBefore time.Duration `json:"notificateBefore"`
+	Title            string    `json:"title"`
+	OnDate           time.Time `json:"onDate"`
+	Duration         int64     `json:"duration"`
+	Description      string    `json:"description"`
+	NotificateBefore int64     `json:"notificateBefore"`
 }
 
+// добавление события.
 func (s *Server) createHandler(w http.ResponseWriter, r *http.Request) {
 	var err error
 
@@ -169,11 +215,8 @@ func (s *Server) createHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	buf := make([]byte, r.ContentLength)
-	_, err = r.Body.Read(buf)
-	if err != nil && errors.Is(err, io.EOF) {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("cant read body request"))
+	buf, err := s.readRequest(w, r)
+	if err != nil {
 		return
 	}
 
@@ -192,9 +235,9 @@ func (s *Server) createHandler(w http.ResponseWriter, r *http.Request) {
 		params.OnDate,
 		time.Duration(params.Duration*int64(time.Second)),
 		params.Description,
-		params.NotificateBefore,
+		time.Duration(params.NotificateBefore*int64(time.Second)),
 	)
-	writeResponse(w, e, err)
+	writeResponse(w, makeJSONEvent(e), err)
 }
 
 // обработчик обновления.
@@ -203,11 +246,17 @@ type UpdateRequest struct {
 	CreateRequest
 }
 
+// обновление события.
 func (s *Server) updateHandler(w http.ResponseWriter, r *http.Request) {
-	buf := make([]byte, r.ContentLength)
-	_, err := r.Body.Read(buf)
-	if err != nil && errors.Is(err, io.EOF) {
+	userID, err := getUserID(r)
+	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte("unknown user"))
+		return
+	}
+
+	buf, err := s.readRequest(w, r)
+	if err != nil {
 		return
 	}
 
@@ -219,14 +268,15 @@ func (s *Server) updateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	e, err := s.App.UpdateEvent(r.Context(),
+		userID,
 		params.ID,
 		params.Title,
 		params.OnDate,
 		time.Duration(params.Duration*int64(time.Second)),
 		params.Description,
-		params.NotificateBefore,
+		time.Duration(params.NotificateBefore*int64(time.Second)),
 	)
-	writeResponse(w, e, err)
+	writeResponse(w, makeJSONEvent(e), err)
 }
 
 // обработчик удаления.
@@ -234,22 +284,28 @@ type DeleteRequest struct {
 	ID string `json:"id"`
 }
 
+// удаление события.
 func (s *Server) deleteHandler(w http.ResponseWriter, r *http.Request) {
-	buf := make([]byte, r.ContentLength)
-	_, err := r.Body.Read(buf)
-	if err != nil && errors.Is(err, io.EOF) {
+	userID, err := getUserID(r)
+	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte("unknown user"))
 		return
 	}
 
-	params := &UpdateRequest{}
+	buf, err := s.readRequest(w, r)
+	if err != nil {
+		return
+	}
+
+	params := &DeleteRequest{}
 	err = json.Unmarshal(buf, params)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
-	err = s.App.DeleteEvent(r.Context(), params.ID)
+	err = s.App.DeleteEvent(r.Context(), userID, params.ID)
 	writeResponse(w, nil, err)
 }
 
@@ -268,10 +324,8 @@ func (s *Server) getOnDateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	buf := make([]byte, r.ContentLength)
-	_, err = r.Body.Read(buf)
-	if err != nil && errors.Is(err, io.EOF) {
-		w.WriteHeader(http.StatusBadRequest)
+	buf, err := s.readRequest(w, r)
+	if err != nil {
 		return
 	}
 
@@ -283,7 +337,7 @@ func (s *Server) getOnDateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	events, err := s.App.GetOnDate(r.Context(), userID, params.Date)
-	writeResponse(w, events, err)
+	writeResponse(w, makeJSONEventSlice(events), err)
 }
 
 func (s *Server) getOnWeekHandler(w http.ResponseWriter, r *http.Request) {
@@ -296,10 +350,8 @@ func (s *Server) getOnWeekHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	buf := make([]byte, r.ContentLength)
-	_, err = r.Body.Read(buf)
-	if err != nil && errors.Is(err, io.EOF) {
-		w.WriteHeader(http.StatusBadRequest)
+	buf, err := s.readRequest(w, r)
+	if err != nil {
 		return
 	}
 
@@ -311,7 +363,7 @@ func (s *Server) getOnWeekHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	events, err := s.App.GetOnWeek(r.Context(), userID, params.Date)
-	writeResponse(w, events, err)
+	writeResponse(w, makeJSONEventSlice(events), err)
 }
 
 func (s *Server) getOnMonthHandler(w http.ResponseWriter, r *http.Request) {
@@ -324,10 +376,8 @@ func (s *Server) getOnMonthHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	buf := make([]byte, r.ContentLength)
-	_, err = r.Body.Read(buf)
-	if err != nil && errors.Is(err, io.EOF) {
-		w.WriteHeader(http.StatusBadRequest)
+	buf, err := s.readRequest(w, r)
+	if err != nil {
 		return
 	}
 
@@ -339,5 +389,5 @@ func (s *Server) getOnMonthHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	events, err := s.App.GetOnMonth(r.Context(), userID, params.Date)
-	writeResponse(w, events, err)
+	writeResponse(w, makeJSONEventSlice(events), err)
 }

@@ -55,23 +55,32 @@ func provideEvent(tb testing.TB, service *Service, title string, date time.Time,
 }
 
 func TestCreate(t *testing.T) {
-	s := createService(t, nil)
+	repo := memorystorage.New()
+	s := createService(t, repo)
 
 	t.Run("normal data", func(t *testing.T) {
 		req := &pb.CreateRequest{
-			Title:    "test",
-			OnDate:   timestamppb.New(time.Now()),
-			Duration: 100,
+			Title:            "test",
+			OnDate:           timestamppb.New(time.Now()),
+			Duration:         int64(time.Minute * 15 / time.Second),
+			NotificateBefore: int64(time.Minute * 5 / time.Second),
 		}
 		resp, err := s.Create(userContext(t), req)
 		require.NoError(t, err, "error on create")
 
 		require.NotEmpty(t, resp.Data.Id)
+
+		event, err := repo.GetByID(t.Context(), resp.Data.Id)
+		require.NoError(t, err)
+
+		require.Equal(t, int64(time.Minute*15/time.Second), int64(event.Duration/time.Second))
+		require.Equal(t, int64(time.Minute*5/time.Second), int64(event.NotificateBefore/time.Second))
 	})
 }
 
 func TestUpdate(t *testing.T) {
-	s := createService(t, nil)
+	repo := memorystorage.New()
+	s := createService(t, repo)
 
 	eventID := provideEvent(t, s, "1", time.Now(), 100)
 
@@ -79,10 +88,11 @@ func TestUpdate(t *testing.T) {
 		newDate := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 
 		req := &pb.UpdateRequest{
-			Id:       eventID,
-			Title:    "test updated",
-			OnDate:   timestamppb.New(newDate),
-			Duration: int64(500),
+			Id:               eventID,
+			Title:            "test updated",
+			OnDate:           timestamppb.New(newDate),
+			Duration:         int64(time.Minute * 15 / time.Second),
+			NotificateBefore: int64(time.Minute * 5 / time.Second),
 		}
 		resp, err := s.Update(userContext(t), req)
 		require.NoError(t, err, "error on update")
@@ -93,7 +103,12 @@ func TestUpdate(t *testing.T) {
 			newDate.Truncate(time.Second),
 			resp.Data.OnDate.AsTime().Truncate(time.Second),
 		)
-		require.Equal(t, int64(500), resp.Data.Duration)
+
+		event, err := repo.GetByID(t.Context(), resp.Data.Id)
+		require.NoError(t, err)
+
+		require.Equal(t, int64(time.Minute*15/time.Second), int64(event.Duration/time.Second))
+		require.Equal(t, int64(time.Minute*5/time.Second), int64(event.NotificateBefore/time.Second))
 	})
 }
 

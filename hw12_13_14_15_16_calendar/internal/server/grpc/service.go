@@ -31,6 +31,7 @@ type Application interface {
 
 	UpdateEvent(
 		ctx context.Context,
+		userID int,
 		id string,
 		title string,
 		onDate time.Time,
@@ -39,7 +40,7 @@ type Application interface {
 		notificateBefore time.Duration,
 	) (storage.Event, error)
 
-	DeleteEvent(ctx context.Context, id string) error
+	DeleteEvent(ctx context.Context, userID int, id string) error
 
 	GetOnDate(ctx context.Context, userID int, date time.Time) ([]storage.Event, error)
 	GetOnWeek(ctx context.Context, userID int, date time.Time) ([]storage.Event, error)
@@ -57,10 +58,10 @@ func mapEventToEventMessage(e *storage.Event) *pb.Event {
 		Id:               e.ID,
 		Title:            e.Title,
 		OnDate:           timestamppb.New(e.OnDate),
-		Duration:         int64(e.Duration),
+		Duration:         int64(e.Duration / time.Second),
 		Description:      e.Description,
 		UserId:           int64(e.UserID),
-		NotificateBefore: int64(e.NotificateBefore),
+		NotificateBefore: int64(e.NotificateBefore / time.Second),
 	}
 }
 
@@ -87,9 +88,9 @@ func (s *Service) Create(ctx context.Context, req *pb.CreateRequest) (*pb.Create
 		userID,
 		req.Title,
 		req.OnDate.AsTime(),
-		time.Duration(req.Duration),
+		time.Duration(req.Duration*int64(time.Second)),
 		req.Description,
-		time.Duration(req.NotificateBefore),
+		time.Duration(req.NotificateBefore*int64(time.Second)),
 	)
 	if err != nil {
 		return nil, err
@@ -103,14 +104,20 @@ func (s *Service) Create(ctx context.Context, req *pb.CreateRequest) (*pb.Create
 }
 
 func (s *Service) Update(ctx context.Context, req *pb.UpdateRequest) (*pb.UpdateResponse, error) {
+	userID, err := getUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	e, err := s.App.UpdateEvent(
 		ctx,
+		userID,
 		req.Id,
 		req.Title,
 		req.OnDate.AsTime(),
-		time.Duration(req.Duration),
+		time.Duration(req.Duration)*time.Second,
 		req.Description,
-		time.Duration(req.NotificateBefore),
+		time.Duration(req.NotificateBefore)*time.Second,
 	)
 	if err != nil {
 		return nil, err
@@ -123,13 +130,18 @@ func (s *Service) Update(ctx context.Context, req *pb.UpdateRequest) (*pb.Update
 	return resp, nil
 }
 
-func (s *Service) Delete(ctx context.Context, req *pb.DeleteRequest) (*pb.DeleteResponse, error) {
-	err := s.App.DeleteEvent(ctx, req.Id)
+func (s *Service) Delete(ctx context.Context, req *pb.DeleteRequest) (resp *pb.DeleteResponse, err error) {
+	userID, err := getUserID(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	resp := &pb.DeleteResponse{}
+	err = s.App.DeleteEvent(ctx, userID, req.Id)
+	if err != nil {
+		return nil, err
+	}
+
+	resp = &pb.DeleteResponse{}
 	return resp, nil
 }
 
