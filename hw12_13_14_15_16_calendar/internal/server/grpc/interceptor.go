@@ -22,7 +22,7 @@ func LogInterceptor(logg Logger) grpc.UnaryServerInterceptor {
 
 		logg.Info(
 			fmt.Sprintf(`%s [%s] %s %s %s %d %d %s`,
-				peer.Addr,                       // IP клиента
+				peer,                            // IP клиента
 				time.Now().Format(time.RFC3339), // дата и время запроса
 				"-",                             // метод
 				info.FullMethod,                 // path
