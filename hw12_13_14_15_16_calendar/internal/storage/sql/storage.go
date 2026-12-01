@@ -212,6 +212,44 @@ func (s *Storage) GetByPeriod(ctx context.Context, userID int, from, to time.Tim
 	return pgx.CollectRows(rows, pgx.RowToStructByName[storage.Event])
 }
 
+func (s *Storage) GetBeforeDate(ctx context.Context, date time.Time) ([]storage.Event, error) {
+	rows, err := s.conn.Query(ctx,
+		`
+			SELECT * 
+			FROM calendar_event 
+			WHERE on_date <= $1				
+			ORDER BY on_date ASC
+		`,
+		date,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, pgx.RowToStructByName[storage.Event])
+}
+
+func (s *Storage) DeleteMany(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.conn.Exec(ctx, "DELETE FROM calendar_event WHERE id = ANY($1)", ids)
+	if err != nil {
+		tx.Rollback(ctx)
+		return nil
+	}
+
+	tx.Commit(ctx)
+
+	return nil
+}
+
 func (s *Storage) assertEventValid(ctx context.Context, event storage.Event) error {
 	if len(event.ID) == 0 {
 		return fmt.Errorf("event id is empty")

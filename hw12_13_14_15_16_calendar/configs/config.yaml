@@ -10,3 +10,8 @@ server:
   type: grpc
   host: "127.0.0.1"
   port: "7000"
+
+scheduler:
+  # частота запуска удаления старых записей
+  deleteOld: "10s" # раз в минуту
+  

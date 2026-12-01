@@ -357,3 +357,90 @@ func TestGetByPeriod(t *testing.T) {
 
 	require.NoError(t, s.DeleteAll(ctx))
 }
+
+func TestGetBeforeDate(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+
+	date := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	oldEvent := storage.NewEvent()
+	oldEvent.UserID = testUserID
+	oldEvent.OnDate = date.Add(-time.Hour)
+	oldEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *oldEvent))
+
+	equalEvent := storage.NewEvent()
+	equalEvent.UserID = testUserID
+	equalEvent.OnDate = date
+	equalEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *equalEvent))
+
+	newEvent := storage.NewEvent()
+	newEvent.UserID = testUserID
+	newEvent.OnDate = date.Add(time.Hour)
+	newEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *newEvent))
+
+	events, err := s.GetBeforeDate(ctx, date)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, oldEvent.ID, events[0].ID)
+	require.Equal(t, equalEvent.ID, events[1].ID)
+
+	require.NoError(t, s.DeleteAll(ctx))
+}
+
+func TestDeleteMany(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+
+	event1 := storage.NewEvent()
+	event1.UserID = testUserID
+	event1.OnDate = time.Date(2025, 1, 1, 10, 0, 0, 0, time.UTC)
+	event1.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *event1))
+
+	event2 := storage.NewEvent()
+	event2.UserID = testUserID
+	event2.OnDate = time.Date(2025, 1, 1, 11, 0, 0, 0, time.UTC)
+	event2.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *event2))
+
+	event3 := storage.NewEvent()
+	event3.UserID = testUserID
+	event3.OnDate = time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
+	event3.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *event3))
+
+	err := s.DeleteMany(ctx, []string{event1.ID, event3.ID})
+	require.NoError(t, err)
+
+	_, err = s.GetByID(ctx, event1.ID)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+
+	_, err = s.GetByID(ctx, event3.ID)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+
+	found, err := s.GetByID(ctx, event2.ID)
+	require.NoError(t, err)
+	require.Equal(t, event2.ID, found.ID)
+
+	require.NoError(t, s.DeleteAll(ctx))
+}

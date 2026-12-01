@@ -116,6 +116,38 @@ func (s *Storage) GetByPeriod(_ context.Context, userID int, from, to time.Time)
 	return r, nil
 }
 
+func (s *Storage) GetBeforeDate(_ context.Context, date time.Time) ([]storage.Event, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	r := make([]storage.Event, 0)
+	for _, v := range s.storage {
+		if !v.OnDate.After(date) {
+			r = append(r, v)
+		}
+	}
+	slices.SortFunc(r, func(a, b storage.Event) int {
+		return a.OnDate.Compare(b.OnDate)
+	})
+	return r, nil
+}
+
+func (s *Storage) DeleteMany(ctx context.Context, ids []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, id := range ids {
+		_, exists := s.storage[id]
+		if !exists {
+			return storage.ErrNotFound
+		}
+
+		delete(s.storage, id)
+	}
+
+	return nil
+}
+
 func (s *Storage) assertEventValid(event *storage.Event) error {
 	if len(event.ID) == 0 {
 		return fmt.Errorf("event id is empty")
