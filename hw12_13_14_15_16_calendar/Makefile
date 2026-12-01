@@ -94,4 +94,7 @@ integration-tests:
 
 	TEST_CALENDAR_DSN=$(TEST_DBSTRING) go test -race ./internal/...
 
+generate:
+	go generate ./...
+
 .PHONY: build run build-img run-img version test lint
