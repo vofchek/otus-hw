@@ -444,3 +444,54 @@ func TestDeleteMany(t *testing.T) {
 
 	require.NoError(t, s.DeleteAll(ctx))
 }
+
+func TestGetReadyToNotification(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+
+	notifyAt := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	pastEvent := storage.NewEvent()
+	pastEvent.UserID = testUserID
+	pastEvent.OnDate = notifyAt.Add(-2 * time.Hour)
+	pastEvent.Duration = time.Minute
+	pastEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *pastEvent))
+
+	withoutNotificationBefore := storage.NewEvent()
+	withoutNotificationBefore.UserID = testUserID
+	withoutNotificationBefore.OnDate = notifyAt.Add(-time.Hour)
+	withoutNotificationBefore.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *withoutNotificationBefore))
+
+	dueEvent := storage.NewEvent()
+	dueEvent.UserID = testUserID
+	dueEvent.OnDate = notifyAt.Add(30 * time.Minute)
+	dueEvent.Duration = time.Minute
+	dueEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *dueEvent))
+
+	futureEvent := storage.NewEvent()
+	futureEvent.UserID = testUserID
+	futureEvent.OnDate = notifyAt.Add(2 * time.Hour)
+	futureEvent.Duration = time.Minute
+	futureEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *futureEvent))
+
+	events, err := s.GetReadyToNotification(ctx, notifyAt)
+	require.NoError(t, err)
+	require.Len(t, events, 3)
+	require.Equal(t, pastEvent.ID, events[0].ID)
+	require.Equal(t, withoutNotificationBefore.ID, events[1].ID)
+	require.Equal(t, dueEvent.ID, events[2].ID)
+
+	require.NoError(t, s.DeleteAll(ctx))
+}

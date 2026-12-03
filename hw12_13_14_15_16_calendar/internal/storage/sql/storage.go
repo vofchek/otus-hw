@@ -250,6 +250,25 @@ func (s *Storage) DeleteMany(ctx context.Context, ids []string) error {
 	return nil
 }
 
+// GetReadyToNotification возвращает события, время уведомления о которых уже наступило.
+// Время уведомления рассчитывается как on_date - notificate_before.
+func (s *Storage) GetReadyToNotification(ctx context.Context, notifyAt time.Time) ([]storage.Event, error) {
+	rows, err := s.conn.Query(ctx,
+		`
+			SELECT * 
+			FROM calendar_event 
+			WHERE on_date - COALESCE(notificate_before, interval '0') <= $1				
+			ORDER BY on_date ASC
+		`,
+		notifyAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, pgx.RowToStructByName[storage.Event])
+}
+
 func (s *Storage) assertEventValid(ctx context.Context, event storage.Event) error {
 	if len(event.ID) == 0 {
 		return fmt.Errorf("event id is empty")

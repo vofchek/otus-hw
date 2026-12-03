@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/logger"
+	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/rabbitmq"
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/scheduler"
 	memorystorage "github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage/memory"
 	sqlstorage "github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage/sql"
@@ -22,6 +23,12 @@ const codeError = 1
 
 func init() {
 	flag.StringVar(&configFile, "config", "./config.toml", "Path to configuration file")
+}
+
+type EventPublisher interface {
+	scheduler.EventPublisher
+	Connect() error
+	Close() error
 }
 
 func main() {
@@ -76,7 +83,22 @@ func run(config Config, logg *logger.Logger) (int, error) {
 		}
 	}()
 
-	s := scheduler.New(scheduler.Schedule(config.Schedule), storage, logg)
+	eventPublisher, err := newEventPublisher(config, logg)
+	if err != nil {
+		return codeError, fmt.Errorf("cant create publisher, err: %w", err)
+	}
+
+	if err := eventPublisher.Connect(); err != nil {
+		return codeError, fmt.Errorf("cant connect publisher, err: %w", err)
+	}
+
+	defer func() {
+		if err := eventPublisher.Close(); err != nil {
+			logg.Error("cant disconnect queue, err: " + err.Error())
+		}
+	}()
+
+	s := scheduler.New(scheduler.Schedule(config.Schedule), storage, eventPublisher, logg)
 
 	if err := s.Start(ctx); err != nil {
 		return codeError, fmt.Errorf("cant start scheduler, err: %w", err)
@@ -98,4 +120,8 @@ func newStorage(config Config) (scheduler.Storage, error) {
 	}
 
 	return storage, nil
+}
+
+func newEventPublisher(config Config, logg scheduler.Logger) (EventPublisher, error) {
+	return rabbitmq.New(logg, config.Queue.URL, config.Queue.Exchange)
 }

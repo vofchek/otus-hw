@@ -13,6 +13,7 @@ type Config struct {
 	Logger   LoggerConf   `mapstructure:"logger"`
 	Storage  StorageConf  `mapstructure:"storage"`
 	Schedule ScheduleConf `mapstructure:"scheduler"`
+	Queue    QueueConf    `mapstructure:"queue"`
 }
 
 type LoggerConf struct {
@@ -25,9 +26,9 @@ type StorageConf struct {
 	DSN  string `mapstructure:"dsn"`
 }
 
-type Queue struct {
-	Host string `mapstructure:"host"`
-	Port string `mapstructure:"port"`
+type QueueConf struct {
+	URL      string `mapstructure:"url"`
+	Exchange string `mapstructure:"exchange"`
 }
 
 type ScheduleConf struct {

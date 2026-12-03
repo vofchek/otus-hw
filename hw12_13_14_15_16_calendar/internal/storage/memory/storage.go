@@ -148,6 +148,25 @@ func (s *Storage) DeleteMany(ctx context.Context, ids []string) error {
 	return nil
 }
 
+// GetReadyToNotification возвращает события, время уведомления о которых уже наступило.
+// Время уведомления рассчитывается как OnDate - NotificateBefore.
+func (s *Storage) GetReadyToNotification(_ context.Context, notifyAt time.Time) ([]storage.Event, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	r := make([]storage.Event, 0)
+	for _, v := range s.storage {
+		notifyTime := v.OnDate.Add(-v.NotificateBefore)
+		if !notifyTime.After(notifyAt) {
+			r = append(r, v)
+		}
+	}
+	slices.SortFunc(r, func(a, b storage.Event) int {
+		return a.OnDate.Compare(b.OnDate)
+	})
+	return r, nil
+}
+
 func (s *Storage) assertEventValid(event *storage.Event) error {
 	if len(event.ID) == 0 {
 		return fmt.Errorf("event id is empty")

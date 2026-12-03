@@ -9,9 +9,10 @@ import (
 )
 
 type Scheduler struct {
-	schedule Schedule
-	logger   Logger
-	storage  Storage
+	schedule  Schedule
+	logger    Logger
+	storage   Storage
+	publisher EventPublisher
 }
 
 type Logger interface {
@@ -23,7 +24,7 @@ type Storage interface {
 	Connect(ctx context.Context) error
 	Close(ctx context.Context) error
 	Delete(ctx context.Context, id string) error
-	// GetReadyToNotification(ctx context.Context, notifyAt time.Time) ([]storage.Event, error)
+	GetReadyToNotification(ctx context.Context, notifyAt time.Time) ([]storage.Event, error)
 	GetBeforeDate(ctx context.Context, date time.Time) ([]storage.Event, error)
 	DeleteMany(ctx context.Context, ids []string) error
 }
@@ -32,11 +33,16 @@ type Schedule struct {
 	DeleteOld time.Duration
 }
 
-func New(schedule Schedule, storage Storage, logger Logger) *Scheduler {
+type EventPublisher interface {
+	Publish(ctx context.Context, key string, event storage.Event) error
+}
+
+func New(schedule Schedule, storage Storage, publisher EventPublisher, logger Logger) *Scheduler {
 	return &Scheduler{
 		schedule,
 		logger,
 		storage,
+		publisher,
 	}
 }
 
@@ -56,6 +62,12 @@ CRON_LOOP:
 			err := s.RemoveOldEvents(ctx, time.Now())
 			if err != nil {
 				s.logger.Error(fmt.Sprintf("failed to delete old events, err: %v", err))
+				break CRON_LOOP
+			}
+		case <-time.After(time.Minute):
+			err := s.Notify(ctx, time.Now())
+			if err != nil {
+				s.logger.Error(fmt.Sprintf("failed to send events, err: %v", err))
 				break CRON_LOOP
 			}
 		}
@@ -84,4 +96,23 @@ func (s *Scheduler) RemoveOldEvents(ctx context.Context, date time.Time) error {
 	}
 
 	return s.storage.DeleteMany(ctx, ids)
+}
+
+func (s *Scheduler) Notify(ctx context.Context, date time.Time) error {
+	s.logger.Info("Search for events")
+
+	events, err := s.storage.GetReadyToNotification(ctx, date)
+	if err != nil {
+		return err
+	}
+
+	s.logger.Info(fmt.Sprintf("found events to notify: %d", len(events)))
+
+	for _, e := range events {
+		if err := s.publisher.Publish(ctx, fmt.Sprintf("users.%d", e.UserID), e); err != nil {
+			return fmt.Errorf("could not send event, err: %w", err)
+		}
+	}
+
+	return nil
 }

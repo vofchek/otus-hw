@@ -392,3 +392,45 @@ func TestDeleteMany(t *testing.T) {
 		require.ErrorIs(t, err, storage.ErrNotFound)
 	})
 }
+
+func TestGetReadyToNotification(t *testing.T) {
+	t.Parallel()
+
+	s := New()
+	ctx := context.Background()
+	notifyAt := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	pastEvent := storage.NewEvent()
+	pastEvent.UserID = testUserID
+	pastEvent.OnDate = notifyAt.Add(-2 * time.Hour)
+	pastEvent.Duration = time.Minute
+	pastEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *pastEvent))
+
+	withoutNotificationBefore := storage.NewEvent()
+	withoutNotificationBefore.UserID = testUserID
+	withoutNotificationBefore.OnDate = notifyAt.Add(-time.Hour)
+	withoutNotificationBefore.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *withoutNotificationBefore))
+
+	dueEvent := storage.NewEvent()
+	dueEvent.UserID = testUserID
+	dueEvent.OnDate = notifyAt.Add(30 * time.Minute)
+	dueEvent.Duration = time.Minute
+	dueEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *dueEvent))
+
+	futureEvent := storage.NewEvent()
+	futureEvent.UserID = testUserID
+	futureEvent.OnDate = notifyAt.Add(2 * time.Hour)
+	futureEvent.Duration = time.Minute
+	futureEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *futureEvent))
+
+	events, err := s.GetReadyToNotification(ctx, notifyAt)
+	require.NoError(t, err)
+	require.Len(t, events, 3)
+	require.Equal(t, pastEvent.ID, events[0].ID)
+	require.Equal(t, withoutNotificationBefore.ID, events[1].ID)
+	require.Equal(t, dueEvent.ID, events[2].ID)
+}
