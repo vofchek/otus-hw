@@ -242,7 +242,7 @@ func (s *Storage) DeleteMany(ctx context.Context, ids []string) error {
 	_, err = s.conn.Exec(ctx, "DELETE FROM calendar_event WHERE id = ANY($1)", ids)
 	if err != nil {
 		tx.Rollback(ctx)
-		return nil
+		return err
 	}
 
 	tx.Commit(ctx)

@@ -1,5 +1,6 @@
 BIN := "./bin/calendar"
 BIN_SCHEDULER := "./bin/calendar_scheduler"
+BIN_SENDER := "./bin/calendar_sender"
 DOCKER_IMG="calendar:develop"
 
 GIT_HASH := $(shell git log --format="%h" -n 1)
@@ -24,11 +25,11 @@ TEST_DB ?= backend_test
 TEST_DBSTRING ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/$(TEST_DB)
 
 #Rabbit
-RABBIT_USER ?= rabbit
-RABBIT_PASSWORD ?= password
+RABBIT_USER ?= guest
+RABBIT_PASSWORD ?= guest
 RABBIT_PORT ?= 5672
 RABBIT_PORT_UI ?= 15672
-RABBIT_CONTAINER := rabbitmq
+RABBIT_CONTAINER := rabbitmq-calendar
 
 
 run-postgres:
@@ -51,6 +52,7 @@ run-rabbit:
 build:
 	go build -v -o $(BIN) -ldflags "$(LDFLAGS)" ./cmd/calendar
 	go build -v -o $(BIN_SCHEDULER) -ldflags "$(LDFLAGS)" ./cmd/scheduler
+	go build -v -o $(BIN_SENDER) -ldflags "$(LDFLAGS)" ./cmd/sender
 
 run: build
 	$(BIN) -config ./configs/config.toml

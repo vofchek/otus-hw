@@ -132,7 +132,7 @@ func (s *Storage) GetBeforeDate(_ context.Context, date time.Time) ([]storage.Ev
 	return r, nil
 }
 
-func (s *Storage) DeleteMany(ctx context.Context, ids []string) error {
+func (s *Storage) DeleteMany(_ context.Context, ids []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

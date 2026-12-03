@@ -11,7 +11,8 @@ import (
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage"
 )
 
-const exchangeType = amqp.ExchangeDirect
+// exchangeType — topic, чтобы рассыльщик мог подписаться на все ключи {users.#}.
+const exchangeType = amqp.ExchangeTopic
 
 type Logger interface {
 	Info(msg string)
@@ -43,7 +44,7 @@ type Publisher struct {
 	url      string
 }
 
-func New(logg Logger, url, exchange string) (*Publisher, error) {
+func NewPublisher(logg Logger, url, exchange string) (*Publisher, error) {
 	if url == "" {
 		return nil, errors.New("rabbitmq url is empty")
 	}

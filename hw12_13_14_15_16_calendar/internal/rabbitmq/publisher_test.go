@@ -10,7 +10,6 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage"
 )
 
@@ -65,21 +64,21 @@ func TestNewPublisher(t *testing.T) {
 	t.Run("empty url", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := New(testLogger{}, "", "events")
+		_, err := NewPublisher(testLogger{}, "", "events")
 		require.Error(t, err)
 	})
 
 	t.Run("empty exchange", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := New(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", "")
+		_, err := NewPublisher(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", "")
 		require.Error(t, err)
 	})
 
 	t.Run("valid config", func(t *testing.T) {
 		t.Parallel()
 
-		publisher, err := New(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", "events")
+		publisher, err := NewPublisher(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", "events")
 		require.NoError(t, err)
 		require.NotNil(t, publisher)
 	})
@@ -116,7 +115,7 @@ func TestPublishNotification(t *testing.T) {
 	assert.False(t, call.mandatory)
 	assert.False(t, call.immediate)
 	assert.Equal(t, "application/json", call.msg.ContentType)
-	assert.Equal(t, uint8(amqp.Persistent), call.msg.DeliveryMode)
+	assert.Equal(t, amqp.Persistent, call.msg.DeliveryMode)
 	assert.Equal(t, event.ID, call.msg.MessageId)
 
 	var notification Notification

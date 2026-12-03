@@ -123,5 +123,5 @@ func newStorage(config Config) (scheduler.Storage, error) {
 }
 
 func newEventPublisher(config Config, logg scheduler.Logger) (EventPublisher, error) {
-	return rabbitmq.New(logg, config.Queue.URL, config.Queue.Exchange)
+	return rabbitmq.NewPublisher(logg, config.Queue.URL, config.Queue.Exchange)
 }

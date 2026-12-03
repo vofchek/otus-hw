@@ -13,8 +13,10 @@ server:
 
 scheduler:
   # частота запуска удаления старых записей
-  deleteOld: "10s" # раз в минуту
+  deleteOld: "24h" # раз в минуту
   
 queue:
   url: "amqp://guest:guest@127.0.0.1:5672/"
   exchange: "events"
+  name: "events.sender"
+  routingKey: "users.#"

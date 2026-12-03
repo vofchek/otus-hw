@@ -23,6 +23,7 @@ linters-settings:
           - google.golang.org/grpc
           - google.golang.org/protobuf
           - github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal
+          - github.com/rabbitmq/amqp091-go
       Test:
         files:
           - $test
@@ -34,6 +35,7 @@ linters-settings:
           - google.golang.org/protobuf/types/known/timestamppb
           - github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal
           - google.golang.org/grpc/metadata
+          - github.com/rabbitmq/amqp091-go
 issues:
   exclude-rules:
     - path: _test\.go
