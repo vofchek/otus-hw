@@ -31,6 +31,9 @@ RABBIT_PORT ?= 5672
 RABBIT_PORT_UI ?= 15672
 RABBIT_CONTAINER := rabbitmq-calendar
 
+#TEST RABBIT
+TEST_RABBITMQ_DSN ?= amqp://$(RABBIT_USER):$(RABBIT_PASSWORD)@localhost:5673/
+
 
 run-postgres:
 	docker run -d --name $(POSTGRES_CONTAINER) \
@@ -100,7 +103,7 @@ integration-tests:
 
 	docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d $(TEST_DB) -c "insert into calendar_user(id, name) values (1, 'first'), (2, 'second');"
 
-	TEST_CALENDAR_DSN=$(TEST_DBSTRING) go test -race ./internal/...
+	TEST_CALENDAR_DSN=$(TEST_DBSTRING) TEST_RABBITMQ_DSN=$(TEST_RABBITMQ_DSN) go test -race -count=1 ./internal/...
 
 generate:
 	go generate ./...

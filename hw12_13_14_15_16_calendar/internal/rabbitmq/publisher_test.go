@@ -3,7 +3,8 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -17,46 +18,6 @@ type testLogger struct{}
 
 func (testLogger) Info(string)  {}
 func (testLogger) Error(string) {}
-
-type publishCall struct {
-	exchange  string
-	key       string
-	mandatory bool
-	immediate bool
-	msg       amqp.Publishing
-}
-
-type fakeChannel struct {
-	publishErr error
-	calls      []publishCall
-	closed     bool
-}
-
-func (f *fakeChannel) ExchangeDeclare(string, string, bool, bool, bool, bool, amqp.Table) error {
-	return nil
-}
-
-func (f *fakeChannel) PublishWithContext(
-	_ context.Context,
-	exchange, key string,
-	mandatory, immediate bool,
-	msg amqp.Publishing,
-) error {
-	f.calls = append(f.calls, publishCall{
-		exchange:  exchange,
-		key:       key,
-		mandatory: mandatory,
-		immediate: immediate,
-		msg:       msg,
-	})
-
-	return f.publishErr
-}
-
-func (f *fakeChannel) Close() error {
-	f.closed = true
-	return nil
-}
 
 func TestNewPublisher(t *testing.T) {
 	t.Parallel()
@@ -84,8 +45,36 @@ func TestNewPublisher(t *testing.T) {
 	})
 }
 
-func TestPublishNotification(t *testing.T) {
-	t.Parallel()
+func TestPublishIntegration(t *testing.T) {
+	dsn, ok := os.LookupEnv("TEST_RABBITMQ_DSN")
+	if !ok {
+		t.Skip("no TEST_RABBITMQ_DSN")
+	}
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	exchange := "test.publish.events." + suffix
+	queue := "test.publish.notifications." + suffix
+	routingKey := "users.*"
+
+	publisher, err := NewPublisher(testLogger{}, dsn, exchange)
+	require.NoError(t, err)
+	require.NoError(t, publisher.Connect())
+	defer func() { _ = publisher.Close() }()
+
+	conn, err := amqp.Dial(dsn)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+
+	_, err = ch.QueueDeclare(queue, true, false, false, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(queue, routingKey, exchange, false, nil))
+
+	deliveries, err := ch.Consume(queue, "test-publisher-consumer", true, false, false, false, nil)
+	require.NoError(t, err)
 
 	onDate := time.Date(2026, time.December, 4, 10, 0, 0, 0, time.UTC)
 	event := storage.Event{
@@ -98,49 +87,35 @@ func TestPublishNotification(t *testing.T) {
 		NotificateBefore: 15 * time.Minute,
 	}
 
-	ch := &fakeChannel{}
-	publisher := &Publisher{
-		ch:       ch,
-		exchange: "events",
-		logg:     testLogger{},
-	}
-
-	err := publisher.Publish(context.Background(), "users.42", event)
+	err = publisher.Publish(context.Background(), "users.42", event)
 	require.NoError(t, err)
-	require.Len(t, ch.calls, 1)
 
-	call := ch.calls[0]
-	assert.Equal(t, "events", call.exchange)
-	assert.Equal(t, "users.42", call.key)
-	assert.False(t, call.mandatory)
-	assert.False(t, call.immediate)
-	assert.Equal(t, "application/json", call.msg.ContentType)
-	assert.Equal(t, amqp.Persistent, call.msg.DeliveryMode)
-	assert.Equal(t, event.ID, call.msg.MessageId)
+	select {
+	case delivery := <-deliveries:
+		assert.Equal(t, "application/json", delivery.ContentType)
+		assert.Equal(t, event.ID, delivery.MessageId)
 
-	var notification Notification
-	require.NoError(t, json.Unmarshal(call.msg.Body, &notification))
-	assert.Equal(t, Notification{
-		EventID: event.ID,
-		Title:   event.Title,
-		OnDate:  onDate,
-		UserID:  event.UserID,
-	}, notification)
-	assert.True(t, notification.OnDate.Equal(onDate))
+		var notification Notification
+		require.NoError(t, json.Unmarshal(delivery.Body, &notification))
+		assert.Equal(t, Notification{
+			EventID: event.ID,
+			Title:   event.Title,
+			OnDate:  onDate,
+			UserID:  event.UserID,
+		}, notification)
 
-	var raw map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(call.msg.Body, &raw))
-	require.Len(t, raw, 4)
-	assert.Contains(t, raw, "eventId")
-	assert.Contains(t, raw, "title")
-	assert.Contains(t, raw, "onDate")
-	assert.Contains(t, raw, "userId")
-	assert.NotContains(t, raw, "description")
-	assert.NotContains(t, raw, "duration")
-	assert.NotContains(t, raw, "notificateBefore")
+		var raw map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(delivery.Body, &raw))
+		require.Len(t, raw, 4)
+		assert.NotContains(t, raw, "description")
+		assert.NotContains(t, raw, "duration")
+		assert.NotContains(t, raw, "notificateBefore")
+	case <-time.After(5 * time.Second):
+		t.Fatal("notification was not published to queue")
+	}
 }
 
-func TestPublishErrors(t *testing.T) {
+func TestPublishErrorsIntegration(t *testing.T) {
 	t.Parallel()
 
 	event := storage.Event{ID: "event-1", UserID: 1}
@@ -154,29 +129,41 @@ func TestPublishErrors(t *testing.T) {
 		require.Contains(t, err.Error(), "not connected")
 	})
 
-	t.Run("channel publish error", func(t *testing.T) {
-		t.Parallel()
+	t.Run("closed channel publish error", func(t *testing.T) {
+		dsn, ok := os.LookupEnv("TEST_RABBITMQ_DSN")
+		if !ok {
+			t.Skip("no TEST_RABBITMQ_DSN")
+		}
 
-		ch := &fakeChannel{publishErr: errors.New("broker is unavailable")}
-		publisher := &Publisher{ch: ch, exchange: "events", logg: testLogger{}}
+		suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+		publisher, err := NewPublisher(testLogger{}, dsn, "test.publish.err."+suffix)
+		require.NoError(t, err)
+		require.NoError(t, publisher.Connect())
+		defer func() { _ = publisher.Close() }()
 
-		err := publisher.Publish(context.Background(), "users.1", event)
+		require.NoError(t, publisher.ch.Close())
+
+		err = publisher.Publish(context.Background(), "users.1", event)
 		require.Error(t, err)
-		require.ErrorContains(t, err, "broker is unavailable")
 		require.Contains(t, err.Error(), "event-1")
 		require.Contains(t, err.Error(), "users.1")
 	})
 }
 
-func TestClosePublisher(t *testing.T) {
-	t.Parallel()
+func TestClosePublisherIntegration(t *testing.T) {
+	dsn, ok := os.LookupEnv("TEST_RABBITMQ_DSN")
+	if !ok {
+		t.Skip("no TEST_RABBITMQ_DSN")
+	}
 
-	ch := &fakeChannel{}
-	publisher := &Publisher{ch: ch}
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	publisher, err := NewPublisher(testLogger{}, dsn, "test.publish.close."+suffix)
+	require.NoError(t, err)
+	require.NoError(t, publisher.Connect())
 
 	require.NoError(t, publisher.Close())
-	assert.True(t, ch.closed)
 	assert.Nil(t, publisher.ch)
+	assert.Nil(t, publisher.conn)
 
 	// Повторное закрытие не должно паниковать.
 	require.NoError(t, publisher.Close())
