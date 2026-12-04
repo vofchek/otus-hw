@@ -1,5 +1,6 @@
 services:
   calendar-rabbitmq:
+    container_name: calendar-rabbitmq
     image: rabbitmq:4-management
     ports:
       - "5673:5672"
@@ -7,3 +8,20 @@ services:
     environment:
       - RABBITMQ_DEFAULT_USER=guest
       - RABBITMQ_DEFAULT_PASS=guest
+
+  calendar-postgres:
+    container_name: calendar-postgres
+    image: postgres:19
+    ports:
+      - "5435:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=backend
+    healthcheck:
+      # подключимся из-за под POSTGRES_USER к бд postgres(она всегда существует)
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+

@@ -13,7 +13,7 @@ POSTGRES_USER ?= postgres
 POSTGRES_PASSWORD ?= password
 POSTGRES_DB ?= backend
 POSTGRES_PORT ?= 5435
-POSTGRES_CONTAINER := postgres-calendar
+POSTGRES_CONTAINER := calendar-postgres
 
 #GOOSE
 GOOSE_DRIVER ?= postgres
@@ -85,13 +85,17 @@ migrate-down:
 	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(GOOSE_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose down
 
 integration-tests:
-	@if docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) $(TEST_DB) -c ''; then \
+	docker compose -f ./docker-compose.yml down --remove-orphans
+	docker compose -f ./docker-compose.yml up -d --wait
+
+	# проверка наличия бд
+	@if docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='$(TEST_DB)'" | grep -q 1; then \
 		echo "test db exists"; \
+		GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(TEST_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose reset; \
 	else \
-   		docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -c 'create database $(TEST_DB)'; \
+   		docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d postgres -c 'create database $(TEST_DB)'; \
 	fi
 
-	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(TEST_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose reset
 	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(TEST_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose up
 
 	docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d $(TEST_DB) -c "insert into calendar_user(id, name) values (1, 'first'), (2, 'second');"
