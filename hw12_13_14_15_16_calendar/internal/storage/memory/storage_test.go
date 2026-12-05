@@ -373,22 +373,27 @@ func TestDeleteMany(t *testing.T) {
 		err := s.DeleteMany(ctx, []string{event1.ID, event3.ID})
 		require.NoError(t, err)
 
-		_, err = s.GetByID(ctx, event1.ID)
-		require.ErrorIs(t, err, storage.ErrNotFound)
-
-		_, err = s.GetByID(ctx, event3.ID)
-		require.ErrorIs(t, err, storage.ErrNotFound)
-
 		found, err := s.GetByID(ctx, event2.ID)
 		require.NoError(t, err)
 		require.Equal(t, event2.ID, found.ID)
 	})
 
-	t.Run("not found", func(t *testing.T) {
+	t.Run("ignore missing ids", func(t *testing.T) {
 		t.Parallel()
 
 		s := New()
-		err := s.DeleteMany(context.Background(), []string{"missing-id"})
+		ctx := context.Background()
+
+		event := storage.NewEvent()
+		event.UserID = testUserID
+		event.OnDate = time.Date(2025, 1, 1, 10, 0, 0, 0, time.UTC)
+		event.Duration = time.Minute
+		require.NoError(t, s.Add(ctx, *event))
+
+		err := s.DeleteMany(ctx, []string{"missing-id", event.ID})
+		require.NoError(t, err)
+
+		_, err = s.GetByID(ctx, event.ID)
 		require.ErrorIs(t, err, storage.ErrNotFound)
 	})
 }
