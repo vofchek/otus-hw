@@ -33,6 +33,7 @@ type QueueConf struct {
 
 type ScheduleConf struct {
 	DeleteOld time.Duration `mapstructure:"deleteOld"`
+	Notify    time.Duration `mapstructure:"notify"`
 }
 
 func NewConfig() Config {

@@ -77,23 +77,27 @@ func TestConsumerConsumeIntegration(t *testing.T) {
 		return logg.containsInfo("started consuming queue")
 	}, 5*time.Second, 50*time.Millisecond)
 
+	testUserID := 2
+	testTitle := "Встреча"
+	testDate := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
 	event := storage.Event{
 		ID:     "event-1",
-		Title:  "Встреча",
-		OnDate: time.Date(2026, time.December, 4, 10, 0, 0, 0, time.UTC),
-		UserID: 42,
+		Title:  testTitle,
+		OnDate: testDate,
+		UserID: testUserID,
 	}
 
-	err = publisher.Publish(context.Background(), "users.42", event)
+	err = publisher.Publish(context.Background(), "users.2", event)
 	require.NoError(t, err)
 
 	require.Eventually(t, func() bool {
 		return logg.containsInfo("eventId=event-1")
 	}, 5*time.Second, 50*time.Millisecond)
 
-	assert.True(t, logg.containsInfo("userId=42"))
-	assert.True(t, logg.containsInfo("title=\"Встреча\""))
-	assert.True(t, logg.containsInfo("onDate=2026-12-04T10:00:00Z"))
+	assert.True(t, logg.containsInfo(fmt.Sprintf("userId=%d", testUserID)))
+	assert.True(t, logg.containsInfo(fmt.Sprintf("title=\"%s\"", testTitle)))
+	assert.True(t, logg.containsInfo(fmt.Sprintf("onDate=%s", testDate.Format(time.DateTime))))
 
 	cancel()
 

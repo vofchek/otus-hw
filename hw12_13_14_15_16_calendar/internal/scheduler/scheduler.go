@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage"
@@ -27,10 +28,12 @@ type Storage interface {
 	GetReadyToNotification(ctx context.Context, notifyAt time.Time) ([]storage.Event, error)
 	GetBeforeDate(ctx context.Context, date time.Time) ([]storage.Event, error)
 	DeleteMany(ctx context.Context, ids []string) error
+	Update(ctx context.Context, event storage.Event) error
 }
 
 type Schedule struct {
 	DeleteOld time.Duration
+	Notify    time.Duration
 }
 
 type EventPublisher interface {
@@ -51,27 +54,54 @@ func (s *Scheduler) Start(ctx context.Context) error {
 		return fmt.Errorf("delete old interval must be positive, got %s", s.schedule.DeleteOld)
 	}
 
+	if s.schedule.Notify <= 0 {
+		return fmt.Errorf("notify interval must be positive, got %s", s.schedule.Notify)
+	}
+
 	s.logger.Info("Scheduler started")
 
-CRON_LOOP:
-	for {
-		select {
-		case <-ctx.Done():
-			break CRON_LOOP
-		case <-time.After(s.schedule.DeleteOld):
-			err := s.RemoveOldEvents(ctx, time.Now())
-			if err != nil {
-				s.logger.Error(fmt.Sprintf("failed to delete old events, err: %v", err))
-				break CRON_LOOP
-			}
-		case <-time.After(time.Minute):
-			err := s.Notify(ctx, time.Now())
-			if err != nil {
-				s.logger.Error(fmt.Sprintf("failed to send events, err: %v", err))
-				break CRON_LOOP
+	done := make(chan struct{}, 1)
+	defer close(done)
+
+	wg := &sync.WaitGroup{}
+
+	wg.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-time.After(s.schedule.DeleteOld):
+				err := s.RemoveOldEvents(ctx, time.Now())
+				if err != nil {
+					s.logger.Error(fmt.Sprintf("failed to delete old events, err: %v", err))
+					done <- struct{}{}
+					return
+				}
 			}
 		}
-	}
+	})
+
+	wg.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-time.After(s.schedule.Notify):
+				err := s.Notify(ctx, time.Now())
+				if err != nil {
+					s.logger.Error(fmt.Sprintf("failed to send events, err: %v", err))
+					done <- struct{}{}
+					return
+				}
+			}
+		}
+	})
+
+	wg.Wait()
 
 	return nil
 }
@@ -111,6 +141,12 @@ func (s *Scheduler) Notify(ctx context.Context, date time.Time) error {
 	for _, e := range events {
 		if err := s.publisher.Publish(ctx, fmt.Sprintf("users.%d", e.UserID), e); err != nil {
 			return fmt.Errorf("could not send event, err: %w", err)
+		}
+
+		now := time.Now()
+		e.NotifiedAt = &now
+		if err := s.storage.Update(ctx, e); err != nil {
+			return fmt.Errorf("could not mark event as notified, err: %w", err)
 		}
 	}
 

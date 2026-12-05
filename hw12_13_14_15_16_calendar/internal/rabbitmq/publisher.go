@@ -28,17 +28,9 @@ type Notification struct {
 	UserID  int       `json:"userId"`
 }
 
-// amqpChannel — минимальная часть API *amqp.Channel, которая нужна публикатору.
-// Интерфейс позволяет подменять канал в тестах.
-type amqpChannel interface {
-	ExchangeDeclare(name, kind string, durable, autoDelete, internal, noWait bool, args amqp.Table) error
-	PublishWithContext(ctx context.Context, exchange, key string, mandatory, immediate bool, msg amqp.Publishing) error
-	Close() error
-}
-
 type Publisher struct {
 	conn     *amqp.Connection
-	ch       amqpChannel
+	ch       *amqp.Channel
 	exchange string
 	logg     Logger
 	url      string

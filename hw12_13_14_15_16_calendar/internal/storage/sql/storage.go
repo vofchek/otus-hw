@@ -90,7 +90,8 @@ func (s *Storage) Update(ctx context.Context, event storage.Event) error {
 				duration = $4,
 				description = $5,
 				user_id = $6,
-				notificate_before = $7
+				notificate_before = $7,
+				notified_at = $8
 			WHERE id = $1
 		`,
 		event.ID,
@@ -100,6 +101,7 @@ func (s *Storage) Update(ctx context.Context, event storage.Event) error {
 		event.Description,
 		event.UserID,
 		event.NotificateBefore,
+		event.NotifiedAt,
 	)
 	return err
 }
@@ -234,20 +236,9 @@ func (s *Storage) DeleteMany(ctx context.Context, ids []string) error {
 		return nil
 	}
 
-	tx, err := s.conn.Begin(ctx)
-	if err != nil {
-		return err
-	}
+	_, err := s.conn.Exec(ctx, "DELETE FROM calendar_event WHERE id = ANY($1)", ids)
 
-	_, err = s.conn.Exec(ctx, "DELETE FROM calendar_event WHERE id = ANY($1)", ids)
-	if err != nil {
-		tx.Rollback(ctx)
-		return err
-	}
-
-	tx.Commit(ctx)
-
-	return nil
+	return err
 }
 
 // GetReadyToNotification возвращает события, время уведомления о которых уже наступило.
@@ -257,8 +248,11 @@ func (s *Storage) GetReadyToNotification(ctx context.Context, notifyAt time.Time
 		`
 			SELECT * 
 			FROM calendar_event 
-			WHERE on_date - COALESCE(notificate_before, interval '0') <= $1				
+			WHERE 
+				on_date - COALESCE(notificate_before, interval '0') <= $1 AND
+				notified_at IS NULL
 			ORDER BY on_date ASC
+			FOR UPDATE
 		`,
 		notifyAt,
 	)

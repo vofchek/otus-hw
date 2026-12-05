@@ -165,7 +165,7 @@ func (c *Consumer) handle(delivery amqp.Delivery) error {
 		notification.EventID,
 		notification.UserID,
 		notification.Title,
-		notification.OnDate.Format(time.RFC3339),
+		notification.OnDate.Format(time.DateTime),
 	))
 
 	return nil

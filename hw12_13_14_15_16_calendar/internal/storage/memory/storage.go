@@ -156,6 +156,10 @@ func (s *Storage) GetReadyToNotification(_ context.Context, notifyAt time.Time) 
 
 	r := make([]storage.Event, 0)
 	for _, v := range s.storage {
+		if v.NotifiedAt != nil && !v.NotifiedAt.IsZero() {
+			continue
+		}
+
 		notifyTime := v.OnDate.Add(-v.NotificateBefore)
 		if !notifyTime.After(notifyAt) {
 			r = append(r, v)
