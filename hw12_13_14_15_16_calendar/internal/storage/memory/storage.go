@@ -137,11 +137,6 @@ func (s *Storage) DeleteMany(_ context.Context, ids []string) error {
 	defer s.mu.Unlock()
 
 	for _, id := range ids {
-		_, exists := s.storage[id]
-		if !exists {
-			return storage.ErrNotFound
-		}
-
 		delete(s.storage, id)
 	}
 
