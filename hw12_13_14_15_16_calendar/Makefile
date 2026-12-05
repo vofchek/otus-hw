@@ -1,4 +1,6 @@
 BIN := "./bin/calendar"
+BIN_SCHEDULER := "./bin/calendar_scheduler"
+BIN_SENDER := "./bin/calendar_sender"
 DOCKER_IMG="calendar:develop"
 
 GIT_HASH := $(shell git log --format="%h" -n 1)
@@ -11,7 +13,7 @@ POSTGRES_USER ?= postgres
 POSTGRES_PASSWORD ?= password
 POSTGRES_DB ?= backend
 POSTGRES_PORT ?= 5435
-POSTGRES_CONTAINER := postgres-calendar
+POSTGRES_CONTAINER := calendar-postgres
 
 #GOOSE
 GOOSE_DRIVER ?= postgres
@@ -23,11 +25,14 @@ TEST_DB ?= backend_test
 TEST_DBSTRING ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/$(TEST_DB)
 
 #Rabbit
-RABBIT_USER ?= rabbit
-RABBIT_PASSWORD ?= password
+RABBIT_USER ?= guest
+RABBIT_PASSWORD ?= guest
 RABBIT_PORT ?= 5672
 RABBIT_PORT_UI ?= 15672
-RABBIT_CONTAINER := rabbitmq
+RABBIT_CONTAINER := rabbitmq-calendar
+
+#TEST RABBIT
+TEST_RABBITMQ_DSN ?= amqp://$(RABBIT_USER):$(RABBIT_PASSWORD)@localhost:5673/
 
 
 run-postgres:
@@ -49,6 +54,8 @@ run-rabbit:
 
 build:
 	go build -v -o $(BIN) -ldflags "$(LDFLAGS)" ./cmd/calendar
+	go build -v -o $(BIN_SCHEDULER) -ldflags "$(LDFLAGS)" ./cmd/scheduler
+	go build -v -o $(BIN_SENDER) -ldflags "$(LDFLAGS)" ./cmd/sender
 
 run: build
 	$(BIN) -config ./configs/config.toml
@@ -81,18 +88,22 @@ migrate-down:
 	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(GOOSE_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose down
 
 integration-tests:
-	@if docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) $(TEST_DB) -c ''; then \
+	docker compose -f ./docker-compose.yml down --remove-orphans
+	docker compose -f ./docker-compose.yml up -d --wait
+
+	# проверка наличия бд
+	@if docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='$(TEST_DB)'" | grep -q 1; then \
 		echo "test db exists"; \
+		GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(TEST_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose reset; \
 	else \
-   		docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -c 'create database $(TEST_DB)'; \
+   		docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d postgres -c 'create database $(TEST_DB)'; \
 	fi
 
-	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(TEST_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose reset
 	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(TEST_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose up
 
 	docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d $(TEST_DB) -c "insert into calendar_user(id, name) values (1, 'first'), (2, 'second');"
 
-	TEST_CALENDAR_DSN=$(TEST_DBSTRING) go test -race ./internal/...
+	TEST_CALENDAR_DSN=$(TEST_DBSTRING) TEST_RABBITMQ_DSN=$(TEST_RABBITMQ_DSN) go test -race -count=1 ./internal/...
 
 generate:
 	go generate ./...

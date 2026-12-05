@@ -32,6 +32,11 @@ type StorageConf struct {
 	DSN  string `mapstructure:"dsn"`
 }
 
+type Queue struct {
+	Host string `mapstructure:"host"`
+	Port string `mapstructure:"port"`
+}
+
 func NewConfig() Config {
 	return Config{}
 }

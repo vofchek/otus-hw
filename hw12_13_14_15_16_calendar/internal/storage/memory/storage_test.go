@@ -310,3 +310,132 @@ func TestConcurrentOperations(t *testing.T) {
 	}
 	require.Len(t, ids, 10)
 }
+
+func TestGetBeforeDate(t *testing.T) {
+	t.Parallel()
+
+	s := New()
+	ctx := context.Background()
+	date := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	oldEvent := storage.NewEvent()
+	oldEvent.UserID = testUserID
+	oldEvent.OnDate = date.Add(-time.Hour)
+	oldEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *oldEvent))
+
+	equalEvent := storage.NewEvent()
+	equalEvent.UserID = testUserID
+	equalEvent.OnDate = date
+	equalEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *equalEvent))
+
+	newEvent := storage.NewEvent()
+	newEvent.UserID = testUserID
+	newEvent.OnDate = date.Add(time.Hour)
+	newEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *newEvent))
+
+	events, err := s.GetBeforeDate(ctx, date)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, oldEvent.ID, events[0].ID)
+	require.Equal(t, equalEvent.ID, events[1].ID)
+}
+
+func TestDeleteMany(t *testing.T) {
+	t.Parallel()
+
+	t.Run("delete existing events", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+		ctx := context.Background()
+
+		event1 := storage.NewEvent()
+		event1.UserID = testUserID
+		event1.OnDate = time.Date(2025, 1, 1, 10, 0, 0, 0, time.UTC)
+		event1.Duration = time.Minute
+		require.NoError(t, s.Add(ctx, *event1))
+
+		event2 := storage.NewEvent()
+		event2.UserID = testUserID
+		event2.OnDate = time.Date(2025, 1, 1, 11, 0, 0, 0, time.UTC)
+		event2.Duration = time.Minute
+		require.NoError(t, s.Add(ctx, *event2))
+
+		event3 := storage.NewEvent()
+		event3.UserID = testUserID
+		event3.OnDate = time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
+		event3.Duration = time.Minute
+		require.NoError(t, s.Add(ctx, *event3))
+
+		err := s.DeleteMany(ctx, []string{event1.ID, event3.ID})
+		require.NoError(t, err)
+
+		found, err := s.GetByID(ctx, event2.ID)
+		require.NoError(t, err)
+		require.Equal(t, event2.ID, found.ID)
+	})
+
+	t.Run("ignore missing ids", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+		ctx := context.Background()
+
+		event := storage.NewEvent()
+		event.UserID = testUserID
+		event.OnDate = time.Date(2025, 1, 1, 10, 0, 0, 0, time.UTC)
+		event.Duration = time.Minute
+		require.NoError(t, s.Add(ctx, *event))
+
+		err := s.DeleteMany(ctx, []string{"missing-id", event.ID})
+		require.NoError(t, err)
+
+		_, err = s.GetByID(ctx, event.ID)
+		require.ErrorIs(t, err, storage.ErrNotFound)
+	})
+}
+
+func TestGetReadyToNotification(t *testing.T) {
+	t.Parallel()
+
+	s := New()
+	ctx := context.Background()
+	notifyAt := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	pastEvent := storage.NewEvent()
+	pastEvent.UserID = testUserID
+	pastEvent.OnDate = notifyAt.Add(-2 * time.Hour)
+	pastEvent.Duration = time.Minute
+	pastEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *pastEvent))
+
+	withoutNotificationBefore := storage.NewEvent()
+	withoutNotificationBefore.UserID = testUserID
+	withoutNotificationBefore.OnDate = notifyAt.Add(-time.Hour)
+	withoutNotificationBefore.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *withoutNotificationBefore))
+
+	dueEvent := storage.NewEvent()
+	dueEvent.UserID = testUserID
+	dueEvent.OnDate = notifyAt.Add(30 * time.Minute)
+	dueEvent.Duration = time.Minute
+	dueEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *dueEvent))
+
+	futureEvent := storage.NewEvent()
+	futureEvent.UserID = testUserID
+	futureEvent.OnDate = notifyAt.Add(2 * time.Hour)
+	futureEvent.Duration = time.Minute
+	futureEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *futureEvent))
+
+	events, err := s.GetReadyToNotification(ctx, notifyAt)
+	require.NoError(t, err)
+	require.Len(t, events, 3)
+	require.Equal(t, pastEvent.ID, events[0].ID)
+	require.Equal(t, withoutNotificationBefore.ID, events[1].ID)
+	require.Equal(t, dueEvent.ID, events[2].ID)
+}
