@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/spf13/viper"
@@ -42,6 +43,13 @@ func NewConfig() Config {
 
 func (c *Config) ParseFile(configPath string) error {
 	viper.SetConfigFile(configPath)
+
+	// префикс, чтобы не пересекаться с чужими переменными
+	viper.SetEnvPrefix("CALENDAR")
+	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	// разрешить подхват env для ключей из конфига
+	viper.AutomaticEnv()
+
 	if err := viper.ReadInConfig(); err != nil {
 		return err
 	}
