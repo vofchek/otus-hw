@@ -357,3 +357,200 @@ func TestGetByPeriod(t *testing.T) {
 
 	require.NoError(t, s.DeleteAll(ctx))
 }
+
+func TestGetBeforeDate(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+
+	date := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	oldEvent := storage.NewEvent()
+	oldEvent.UserID = testUserID
+	oldEvent.OnDate = date.Add(-time.Hour)
+	oldEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *oldEvent))
+
+	equalEvent := storage.NewEvent()
+	equalEvent.UserID = testUserID
+	equalEvent.OnDate = date
+	equalEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *equalEvent))
+
+	newEvent := storage.NewEvent()
+	newEvent.UserID = testUserID
+	newEvent.OnDate = date.Add(time.Hour)
+	newEvent.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *newEvent))
+
+	events, err := s.GetBeforeDate(ctx, date)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, oldEvent.ID, events[0].ID)
+	require.Equal(t, equalEvent.ID, events[1].ID)
+
+	require.NoError(t, s.DeleteAll(ctx))
+}
+
+func TestDeleteMany(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+
+	event1 := storage.NewEvent()
+	event1.UserID = testUserID
+	event1.OnDate = time.Date(2025, 1, 1, 10, 0, 0, 0, time.UTC)
+	event1.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *event1))
+
+	event2 := storage.NewEvent()
+	event2.UserID = testUserID
+	event2.OnDate = time.Date(2025, 1, 1, 11, 0, 0, 0, time.UTC)
+	event2.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *event2))
+
+	event3 := storage.NewEvent()
+	event3.UserID = testUserID
+	event3.OnDate = time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
+	event3.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *event3))
+
+	err := s.DeleteMany(ctx, []string{event1.ID, event3.ID})
+	require.NoError(t, err)
+
+	_, err = s.GetByID(ctx, event1.ID)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+
+	_, err = s.GetByID(ctx, event3.ID)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+
+	found, err := s.GetByID(ctx, event2.ID)
+	require.NoError(t, err)
+	require.Equal(t, event2.ID, found.ID)
+
+	require.NoError(t, s.DeleteAll(ctx))
+}
+
+func TestGetReadyToNotification(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+
+	notifyAt := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	pastEvent := storage.NewEvent()
+	pastEvent.UserID = testUserID
+	pastEvent.OnDate = notifyAt.Add(-2 * time.Hour)
+	pastEvent.Duration = time.Minute
+	pastEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *pastEvent))
+
+	withoutNotificationBefore := storage.NewEvent()
+	withoutNotificationBefore.UserID = testUserID
+	withoutNotificationBefore.OnDate = notifyAt.Add(-time.Hour)
+	withoutNotificationBefore.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *withoutNotificationBefore))
+
+	dueEvent := storage.NewEvent()
+	dueEvent.UserID = testUserID
+	dueEvent.OnDate = notifyAt.Add(30 * time.Minute)
+	dueEvent.Duration = time.Minute
+	dueEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *dueEvent))
+
+	futureEvent := storage.NewEvent()
+	futureEvent.UserID = testUserID
+	futureEvent.OnDate = notifyAt.Add(2 * time.Hour)
+	futureEvent.Duration = time.Minute
+	futureEvent.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *futureEvent))
+
+	events, err := s.GetReadyToNotification(ctx, notifyAt)
+	require.NoError(t, err)
+	require.Len(t, events, 3)
+	require.Equal(t, pastEvent.ID, events[0].ID)
+	require.Equal(t, withoutNotificationBefore.ID, events[1].ID)
+	require.Equal(t, dueEvent.ID, events[2].ID)
+
+	require.NoError(t, s.DeleteAll(ctx))
+}
+
+func TestUpdateNotified(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+	defer func() {
+		require.NoError(t, s.DeleteAll(context.Background()))
+	}()
+
+	notifiedAt := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+	truncate := func(v time.Time) time.Time {
+		return v.UTC().Truncate(time.Microsecond)
+	}
+
+	event := storage.NewEvent()
+	event.UserID = testUserID
+	event.OnDate = notifiedAt.Add(-time.Hour)
+	event.Duration = time.Minute
+	event.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *event))
+
+	ready, err := s.GetReadyToNotification(ctx, notifiedAt)
+	require.NoError(t, err)
+	require.Len(t, ready, 1)
+
+	updated, err := s.UpdateNotified(ctx, event.ID, notifiedAt)
+	require.NoError(t, err)
+	require.True(t, updated)
+
+	found, err := s.GetByID(ctx, event.ID)
+	require.NoError(t, err)
+	require.NotNil(t, found.NotifiedAt)
+	require.Equal(t, truncate(notifiedAt), truncate(*found.NotifiedAt))
+
+	ready, err = s.GetReadyToNotification(ctx, notifiedAt)
+	require.NoError(t, err)
+	require.Empty(t, ready)
+
+	// повторный вызов не должен перезаписывать время уведомления
+	updated, err = s.UpdateNotified(ctx, event.ID, notifiedAt.Add(time.Hour))
+	require.NoError(t, err)
+	require.False(t, updated)
+
+	found, err = s.GetByID(ctx, event.ID)
+	require.NoError(t, err)
+	require.NotNil(t, found.NotifiedAt)
+	require.Equal(t, truncate(notifiedAt), truncate(*found.NotifiedAt))
+
+	updated, err = s.UpdateNotified(ctx, uuid.NewString(), notifiedAt)
+	require.False(t, updated)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+}

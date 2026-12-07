@@ -10,3 +10,15 @@ server:
   type: grpc
   host: "127.0.0.1"
   port: "7000"
+
+scheduler:
+  # частота запуска удаления старых записей
+  deleteOld: "24h" # раз в минуту
+  # частота запуска уведомлений
+  notify: "1m"
+  
+queue:
+  url: "amqp://guest:guest@127.0.0.1:5672/"
+  exchange: "events"
+  name: "events.sender"
+  routingKey: "users.#"

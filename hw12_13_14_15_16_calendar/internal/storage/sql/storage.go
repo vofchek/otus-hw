@@ -90,7 +90,8 @@ func (s *Storage) Update(ctx context.Context, event storage.Event) error {
 				duration = $4,
 				description = $5,
 				user_id = $6,
-				notificate_before = $7
+				notificate_before = $7,
+				notified_at = $8
 			WHERE id = $1
 		`,
 		event.ID,
@@ -100,6 +101,7 @@ func (s *Storage) Update(ctx context.Context, event storage.Event) error {
 		event.Description,
 		event.UserID,
 		event.NotificateBefore,
+		event.NotifiedAt,
 	)
 	return err
 }
@@ -210,6 +212,80 @@ func (s *Storage) GetByPeriod(ctx context.Context, userID int, from, to time.Tim
 	}
 
 	return pgx.CollectRows(rows, pgx.RowToStructByName[storage.Event])
+}
+
+func (s *Storage) GetBeforeDate(ctx context.Context, date time.Time) ([]storage.Event, error) {
+	rows, err := s.conn.Query(ctx,
+		`
+			SELECT * 
+			FROM calendar_event 
+			WHERE on_date <= $1				
+			ORDER BY on_date ASC
+		`,
+		date,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, pgx.RowToStructByName[storage.Event])
+}
+
+func (s *Storage) DeleteMany(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	_, err := s.conn.Exec(ctx, "DELETE FROM calendar_event WHERE id = ANY($1)", ids)
+
+	return err
+}
+
+// GetReadyToNotification возвращает события, время уведомления о которых уже наступило.
+// Время уведомления рассчитывается как on_date - notificate_before.
+func (s *Storage) GetReadyToNotification(ctx context.Context, notifyAt time.Time) ([]storage.Event, error) {
+	rows, err := s.conn.Query(ctx,
+		`
+			SELECT * 
+			FROM calendar_event 
+			WHERE 
+				on_date - COALESCE(notificate_before, interval '0') <= $1 AND
+				notified_at IS NULL
+			ORDER BY on_date ASC
+		`,
+		notifyAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, pgx.RowToStructByName[storage.Event])
+}
+
+// обновление даты уведомления пользователя о событии.
+func (s *Storage) UpdateNotified(
+	ctx context.Context,
+	eventID string,
+	notifiedAt time.Time,
+) (updated bool, err error) {
+	if _, err = s.GetByID(ctx, eventID); err != nil {
+		return false, err
+	}
+
+	r, err := s.conn.Exec(
+		ctx,
+		`
+			UPDATE calendar_event
+			SET				
+				notified_at = $2
+			WHERE id = $1 AND notified_at IS NULL
+
+		`,
+		eventID,
+		notifiedAt,
+	)
+
+	return r.RowsAffected() != 0, err
 }
 
 func (s *Storage) assertEventValid(ctx context.Context, event storage.Event) error {

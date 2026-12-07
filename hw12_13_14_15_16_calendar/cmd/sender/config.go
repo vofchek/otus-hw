@@ -1,0 +1,43 @@
+package main
+
+import (
+	"github.com/spf13/viper"
+)
+
+// При желании конфигурацию можно вынести в internal/config.
+// Организация конфига в main принуждает нас сужать API компонентов, использовать
+// при их конструировании только необходимые параметры, а также уменьшает вероятность циклической зависимости.
+type Config struct {
+	Logger LoggerConf `mapstructure:"logger"`
+	Queue  QueueConf  `mapstructure:"queue"`
+}
+
+type LoggerConf struct {
+	Level  string `mapstructure:"level"`
+	Output string `mapstructure:"output"`
+}
+
+type QueueConf struct {
+	URL        string `mapstructure:"url"`
+	Exchange   string `mapstructure:"exchange"`
+	Name       string `mapstructure:"name"`
+	RoutingKey string `mapstructure:"routingKey"`
+}
+
+func NewConfig() Config {
+	return Config{}
+}
+
+func (c *Config) ParseFile(configPath string) error {
+	viper.SetConfigFile(configPath)
+	if err := viper.ReadInConfig(); err != nil {
+		return err
+	}
+
+	err := viper.Unmarshal(&c)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
