@@ -42,3 +42,15 @@ services:
       - GOOSE_DBSTRING=postgres://postgres:password@calendar-postgres:5432/backend?sslmode=disable
       - GOOSE_MIGRATION_DIR=/app/migrations
 
+  calendar-scheduler:  
+    container_name: calendar-scheduler
+    build:
+      dockerfile: build/package/scheduler/Dockerfile
+      context: ./
+    image: calendar-scheduler:latest
+    depends_on:
+      calendar-postgres:
+        condition: service_healthy
+      calendar-rabbitmq:
+        condition: service_started
+    env_file: ".env"    
