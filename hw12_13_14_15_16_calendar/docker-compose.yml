@@ -25,3 +25,20 @@ services:
       timeout: 3s
       retries: 10
 
+  calendar-api:  
+    container_name: calendar-api
+    build:
+      dockerfile: build/package/calendar/Dockerfile
+      context: ./
+    image: calendar-api:latest
+    depends_on:
+      calendar-postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8888:7000"
+    env_file: ".env"    
+    environment:
+      - GOOSE_DRIVER=postgres
+      - GOOSE_DBSTRING=postgres://postgres:password@calendar-postgres:5432/backend?sslmode=disable
+      - GOOSE_MIGRATION_DIR=/app/migrations
+

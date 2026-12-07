@@ -82,7 +82,14 @@ lint: install-lint-deps
 	golangci-lint run ./...
 
 migrate-up:
-	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(GOOSE_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose up
+	GOOSE_DRIVER=$(GOOSE_DRIVER) \
+	GOOSE_DBSTRING=$(GOOSE_DBSTRING) \
+	GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) \
+		goose up
+
+	GOOSE_DRIVER=$(GOOSE_DRIVER) \
+	GOOSE_DBSTRING=$(GOOSE_DBSTRING) \
+		goose -dir ./seeds -no-versioning up
 
 migrate-down:
 	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(GOOSE_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose down
@@ -101,11 +108,17 @@ integration-tests:
 
 	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(TEST_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose up
 
-	docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d $(TEST_DB) -c "insert into calendar_user(id, name) values (1, 'first'), (2, 'second');"
+	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(TEST_DBSTRING) goose -dir ./seeds -no-versioning up
 
 	TEST_CALENDAR_DSN=$(TEST_DBSTRING) TEST_RABBITMQ_DSN=$(TEST_RABBITMQ_DSN) go test -race -count=1 ./internal/...
 
 generate:
 	go generate ./...
+
+up:
+	docker compose -f docker-compose.yml up -d
+
+down:
+	docker compose -f docker-compose.yml down --remove-orphans
 
 .PHONY: build run build-img run-img version test lint
