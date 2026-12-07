@@ -3,6 +3,7 @@ package memorystorage
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -438,4 +439,114 @@ func TestGetReadyToNotification(t *testing.T) {
 	require.Equal(t, pastEvent.ID, events[0].ID)
 	require.Equal(t, withoutNotificationBefore.ID, events[1].ID)
 	require.Equal(t, dueEvent.ID, events[2].ID)
+}
+
+func TestUpdateNotified(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	notifiedAt := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+		event := storage.NewEvent()
+		event.UserID = testUserID
+		event.OnDate = notifiedAt.Add(-time.Hour)
+		event.Duration = time.Minute
+		event.NotificateBefore = 30 * time.Minute
+		require.NoError(t, s.Add(ctx, *event))
+
+		ready, err := s.GetReadyToNotification(ctx, notifiedAt)
+		require.NoError(t, err)
+		require.Len(t, ready, 1)
+
+		updated, err := s.UpdateNotified(ctx, event.ID, notifiedAt)
+		require.NoError(t, err)
+		require.True(t, updated)
+
+		found, err := s.GetByID(ctx, event.ID)
+		require.NoError(t, err)
+		require.NotNil(t, found.NotifiedAt)
+		require.Equal(t, notifiedAt, *found.NotifiedAt)
+
+		ready, err = s.GetReadyToNotification(ctx, notifiedAt)
+		require.NoError(t, err)
+		require.Empty(t, ready)
+	})
+
+	t.Run("not existing event", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+
+		updated, err := s.UpdateNotified(ctx, "missing-id", notifiedAt)
+		require.False(t, updated)
+		require.ErrorIs(t, err, storage.ErrNotFound)
+	})
+
+	t.Run("already notified event is not updated twice", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+		event := storage.NewEvent()
+		event.UserID = testUserID
+		event.OnDate = notifiedAt.Add(-time.Hour)
+		event.Duration = time.Minute
+		require.NoError(t, s.Add(ctx, *event))
+
+		updated, err := s.UpdateNotified(ctx, event.ID, notifiedAt)
+		require.NoError(t, err)
+		require.True(t, updated)
+
+		updated, err = s.UpdateNotified(ctx, event.ID, notifiedAt.Add(time.Hour))
+		require.NoError(t, err)
+		require.False(t, updated)
+
+		found, err := s.GetByID(ctx, event.ID)
+		require.NoError(t, err)
+		require.NotNil(t, found.NotifiedAt)
+		require.Equal(t, notifiedAt, *found.NotifiedAt)
+	})
+
+	t.Run("concurrent updates", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+		event := storage.NewEvent()
+		event.UserID = testUserID
+		event.OnDate = notifiedAt.Add(-time.Hour)
+		event.Duration = time.Minute
+		require.NoError(t, s.Add(ctx, *event))
+
+		times := make([]time.Time, 10)
+		var updatedCount atomic.Int64
+
+		wg := sync.WaitGroup{}
+		for i := range times {
+			times[i] = notifiedAt.Add(time.Duration(i) * time.Minute)
+
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+
+				updated, err := s.UpdateNotified(ctx, event.ID, times[i])
+				assert.NoError(t, err)
+				if updated {
+					updatedCount.Add(1)
+				}
+
+				_, _ = s.GetByID(ctx, event.ID)
+			}()
+		}
+		wg.Wait()
+
+		require.EqualValues(t, 1, updatedCount.Load())
+
+		found, err := s.GetByID(ctx, event.ID)
+		require.NoError(t, err)
+		require.NotNil(t, found.NotifiedAt)
+		require.Contains(t, times, *found.NotifiedAt)
+	})
 }

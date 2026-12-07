@@ -17,6 +17,7 @@ const exchangeType = amqp.ExchangeTopic
 type Logger interface {
 	Info(msg string)
 	Error(msg string)
+	Debug(msg string)
 }
 
 // Notification — уведомление о событии, которое отправляется в очередь.

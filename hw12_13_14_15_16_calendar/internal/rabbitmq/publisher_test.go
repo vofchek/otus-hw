@@ -18,6 +18,7 @@ type testLogger struct{}
 
 func (testLogger) Info(string)  {}
 func (testLogger) Error(string) {}
+func (testLogger) Debug(string) {}
 
 func TestNewPublisher(t *testing.T) {
 	t.Parallel()
@@ -113,6 +114,35 @@ func TestPublishIntegration(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("notification was not published to queue")
 	}
+}
+
+func TestPublishMarshalError(t *testing.T) {
+	t.Parallel()
+
+	// ненулевой канал нужен, чтобы Publish дошёл до сериализации уведомления.
+	publisher := &Publisher{ch: &amqp.Channel{}, exchange: "events", logg: testLogger{}}
+
+	event := storage.Event{
+		ID: "event-1",
+		// time.Time вне диапазона [0, 9999] не сериализуется в JSON.
+		OnDate: time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC),
+	}
+
+	err := publisher.Publish(context.Background(), "users.1", event)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "marshal notification")
+	require.Contains(t, err.Error(), "event-1")
+}
+
+func TestClosePublisher(t *testing.T) {
+	t.Parallel()
+
+	publisher, err := NewPublisher(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", "events")
+	require.NoError(t, err)
+
+	require.NoError(t, publisher.Close())
+	// повторное закрытие не должно паниковать
+	require.NoError(t, publisher.Close())
 }
 
 func TestPublishErrorsIntegration(t *testing.T) {

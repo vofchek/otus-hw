@@ -58,6 +58,13 @@ func (c *Consumer) Connect() error {
 		return fmt.Errorf("open rabbitmq channel: %w", err)
 	}
 
+	// prefetch в 1 запись.
+	if err := ch.Qos(1, 0, false); err != nil {
+		_ = ch.Close()
+		_ = conn.Close()
+		return fmt.Errorf("set qos rabbitmq channel: %w", err)
+	}
+
 	if err := ch.ExchangeDeclare(c.exchange, exchangeType, true, false, false, false, nil); err != nil {
 		_ = ch.Close()
 		_ = conn.Close()
@@ -115,11 +122,7 @@ func (c *Consumer) Consume(ctx context.Context) error {
 		return errors.New("rabbitmq channel is not connected")
 	}
 
-	// autoAck=true: RabbitMQ считает сообщение доставленным сразу после отправки.
-	// ConsumeWithContext не используем: он отменяет consumer в отдельной
-	// горутине, из-за чего Cancel и Close могут выполняться на канале
-	// одновременно и заблокировать друг друга.
-	deliveries, err := c.ch.Consume(c.queue, consumerTag, true, false, false, false, nil)
+	deliveries, err := c.ch.Consume(c.queue, consumerTag, false, false, false, false, nil)
 	if err != nil {
 		return fmt.Errorf("consume queue %q: %w", c.queue, err)
 	}
@@ -155,9 +158,18 @@ func (c *Consumer) Consume(ctx context.Context) error {
 }
 
 func (c *Consumer) handle(delivery amqp.Delivery) error {
+	c.logg.Debug(fmt.Sprintf(
+		"[queue message] %s",
+		delivery.Body,
+	))
+
 	var notification Notification
-	if err := json.Unmarshal(delivery.Body, &notification); err != nil {
-		return fmt.Errorf("decode notification: %w", err)
+	if decodeErr := json.Unmarshal(delivery.Body, &notification); decodeErr != nil {
+		if nackErr := delivery.Nack(false, false); nackErr != nil {
+			return fmt.Errorf("cant nack poisoned message: %w", errors.Join(decodeErr, nackErr))
+		}
+
+		return fmt.Errorf("decode notification: %w", decodeErr)
 	}
 
 	c.logg.Info(fmt.Sprintf(
@@ -167,6 +179,10 @@ func (c *Consumer) handle(delivery amqp.Delivery) error {
 		notification.Title,
 		notification.OnDate.Format(time.DateTime),
 	))
+
+	if err := delivery.Ack(false); err != nil {
+		return fmt.Errorf("ack failed: %w", err)
+	}
 
 	return nil
 }

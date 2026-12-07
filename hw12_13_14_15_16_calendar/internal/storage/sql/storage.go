@@ -252,7 +252,6 @@ func (s *Storage) GetReadyToNotification(ctx context.Context, notifyAt time.Time
 				on_date - COALESCE(notificate_before, interval '0') <= $1 AND
 				notified_at IS NULL
 			ORDER BY on_date ASC
-			FOR UPDATE
 		`,
 		notifyAt,
 	)
@@ -261,6 +260,32 @@ func (s *Storage) GetReadyToNotification(ctx context.Context, notifyAt time.Time
 	}
 
 	return pgx.CollectRows(rows, pgx.RowToStructByName[storage.Event])
+}
+
+// обновление даты уведомления пользователя о событии.
+func (s *Storage) UpdateNotified(
+	ctx context.Context,
+	eventID string,
+	notifiedAt time.Time,
+) (updated bool, err error) {
+	if _, err = s.GetByID(ctx, eventID); err != nil {
+		return false, err
+	}
+
+	r, err := s.conn.Exec(
+		ctx,
+		`
+			UPDATE calendar_event
+			SET				
+				notified_at = $2
+			WHERE id = $1 AND notified_at IS NULL
+
+		`,
+		eventID,
+		notifiedAt,
+	)
+
+	return r.RowsAffected() != 0, err
 }
 
 func (s *Storage) assertEventValid(ctx context.Context, event storage.Event) error {
