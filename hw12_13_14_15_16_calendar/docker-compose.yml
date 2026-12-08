@@ -49,8 +49,15 @@ services:
       context: ./
     image: calendar-scheduler:latest
     depends_on:
-      calendar-postgres:
-        condition: service_healthy
-      calendar-rabbitmq:
-        condition: service_started
-    env_file: ".env"    
+      - calendar-api
+    env_file: ".env"
+
+  calendar-sender:  
+    container_name: calendar-sender
+    build:
+      dockerfile: build/package/sender/Dockerfile
+      context: ./
+    image: calendar-sender:latest
+    depends_on:
+      - calendar-scheduler
+    env_file: ".env"
