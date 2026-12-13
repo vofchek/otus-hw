@@ -495,3 +495,62 @@ func TestGetReadyToNotification(t *testing.T) {
 
 	require.NoError(t, s.DeleteAll(ctx))
 }
+
+func TestUpdateNotified(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+	defer func() {
+		require.NoError(t, s.DeleteAll(context.Background()))
+	}()
+
+	notifiedAt := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+	truncate := func(v time.Time) time.Time {
+		return v.UTC().Truncate(time.Microsecond)
+	}
+
+	event := storage.NewEvent()
+	event.UserID = testUserID
+	event.OnDate = notifiedAt.Add(-time.Hour)
+	event.Duration = time.Minute
+	event.NotificateBefore = 30 * time.Minute
+	require.NoError(t, s.Add(ctx, *event))
+
+	ready, err := s.GetReadyToNotification(ctx, notifiedAt)
+	require.NoError(t, err)
+	require.Len(t, ready, 1)
+
+	updated, err := s.UpdateNotified(ctx, event.ID, notifiedAt)
+	require.NoError(t, err)
+	require.True(t, updated)
+
+	found, err := s.GetByID(ctx, event.ID)
+	require.NoError(t, err)
+	require.NotNil(t, found.NotifiedAt)
+	require.Equal(t, truncate(notifiedAt), truncate(*found.NotifiedAt))
+
+	ready, err = s.GetReadyToNotification(ctx, notifiedAt)
+	require.NoError(t, err)
+	require.Empty(t, ready)
+
+	// повторный вызов не должен перезаписывать время уведомления
+	updated, err = s.UpdateNotified(ctx, event.ID, notifiedAt.Add(time.Hour))
+	require.NoError(t, err)
+	require.False(t, updated)
+
+	found, err = s.GetByID(ctx, event.ID)
+	require.NoError(t, err)
+	require.NotNil(t, found.NotifiedAt)
+	require.Equal(t, truncate(notifiedAt), truncate(*found.NotifiedAt))
+
+	updated, err = s.UpdateNotified(ctx, uuid.NewString(), notifiedAt)
+	require.False(t, updated)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+}

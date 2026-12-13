@@ -17,6 +17,7 @@ type Scheduler struct {
 }
 
 type Logger interface {
+	Debug(msg string)
 	Info(msg string)
 	Error(msg string)
 }
@@ -28,7 +29,7 @@ type Storage interface {
 	GetReadyToNotification(ctx context.Context, notifyAt time.Time) ([]storage.Event, error)
 	GetBeforeDate(ctx context.Context, date time.Time) ([]storage.Event, error)
 	DeleteMany(ctx context.Context, ids []string) error
-	Update(ctx context.Context, event storage.Event) error
+	UpdateNotified(ctx context.Context, eventID string, notifiedAt time.Time) (bool, error)
 }
 
 type Schedule struct {
@@ -60,23 +61,21 @@ func (s *Scheduler) Start(ctx context.Context) error {
 
 	s.logger.Info("Scheduler started")
 
-	done := make(chan struct{}, 1)
-	defer close(done)
+	cancelableCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	wg := &sync.WaitGroup{}
 
 	wg.Go(func() {
 		for {
 			select {
-			case <-done:
-				return
-			case <-ctx.Done():
+			case <-cancelableCtx.Done():
 				return
 			case <-time.After(s.schedule.DeleteOld):
-				err := s.RemoveOldEvents(ctx, time.Now())
+				err := s.RemoveOldEvents(cancelableCtx, time.Now())
 				if err != nil {
 					s.logger.Error(fmt.Sprintf("failed to delete old events, err: %v", err))
-					done <- struct{}{}
+					cancel()
 					return
 				}
 			}
@@ -86,15 +85,13 @@ func (s *Scheduler) Start(ctx context.Context) error {
 	wg.Go(func() {
 		for {
 			select {
-			case <-done:
-				return
-			case <-ctx.Done():
+			case <-cancelableCtx.Done():
 				return
 			case <-time.After(s.schedule.Notify):
-				err := s.Notify(ctx, time.Now())
+				err := s.Notify(cancelableCtx, time.Now())
 				if err != nil {
 					s.logger.Error(fmt.Sprintf("failed to send events, err: %v", err))
-					done <- struct{}{}
+					cancel()
 					return
 				}
 			}
@@ -145,7 +142,7 @@ func (s *Scheduler) Notify(ctx context.Context, date time.Time) error {
 
 		now := time.Now()
 		e.NotifiedAt = &now
-		if err := s.storage.Update(ctx, e); err != nil {
+		if _, err := s.storage.UpdateNotified(ctx, e.ID, now); err != nil {
 			return fmt.Errorf("could not mark event as notified, err: %w", err)
 		}
 	}

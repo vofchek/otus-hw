@@ -166,6 +166,29 @@ func (s *Storage) GetReadyToNotification(_ context.Context, notifyAt time.Time) 
 	return r, nil
 }
 
+// обновление даты уведомления пользователя о событии.
+func (s *Storage) UpdateNotified(
+	_ context.Context,
+	eventID string,
+	notifiedAt time.Time,
+) (updated bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, exists := s.storage[eventID]
+	if !exists {
+		return false, storage.ErrNotFound
+	}
+
+	if e.NotifiedAt != nil && !e.NotifiedAt.IsZero() {
+		return false, nil
+	}
+
+	e.NotifiedAt = &notifiedAt
+	s.storage[e.ID] = e
+	return true, nil
+}
+
 func (s *Storage) assertEventValid(event *storage.Event) error {
 	if len(event.ID) == 0 {
 		return fmt.Errorf("event id is empty")

@@ -59,6 +59,10 @@ func New(level string, filePath string) (*Logger, error) {
 	}, nil
 }
 
+func (l Logger) Debug(msg string) {
+	l.slog.Debug(msg)
+}
+
 func (l Logger) Info(msg string) {
 	l.slog.Info(msg)
 }
