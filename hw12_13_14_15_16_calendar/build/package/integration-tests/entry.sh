@@ -14,6 +14,12 @@ fi
 echo "running migrations..."
 goose up
 
+# Чистим данные, чтобы каждый прогон интеграционных тестов начинался с чистого состояния.
+if [ -n "${TEST_CALENDAR_DSN:-}" ]; then
+	echo "cleaning test data..."
+	psql "$TEST_CALENDAR_DSN" -v ON_ERROR_STOP=1 -c 'TRUNCATE calendar_event, calendar_user RESTART IDENTITY CASCADE'
+fi
+
 echo "running seeds..."
 goose -dir ./seeds -no-versioning up
 

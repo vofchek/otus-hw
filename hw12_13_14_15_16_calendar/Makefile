@@ -34,7 +34,15 @@ RABBIT_CONTAINER := rabbitmq-calendar
 #TEST RABBIT
 TEST_RABBITMQ_DSN ?= amqp://$(RABBIT_USER):$(RABBIT_PASSWORD)@localhost:5673/
 
-COMPOSER_TEST ?= docker compose -f ./docker-compose.yml --profile integration-tests
+#COMPOSE
+COMPOSE_FILE ?= ./docker-compose.yml
+COMPOSE_TEST_FILE ?= ./docker-compose.test.yml
+
+COMPOSER ?= docker compose -f $(COMPOSE_FILE)
+COMPOSER_TEST ?= docker compose -f $(COMPOSE_FILE) -f $(COMPOSE_TEST_FILE) --profile integration-tests
+
+COMPOSE_TEST_SERVICES ?= calendar-postgres calendar-rabbitmq \
+	calendar-api calendar-scheduler calendar-sender
 
 run-postgres:
 	docker run -d --name $(POSTGRES_CONTAINER) \
@@ -96,8 +104,8 @@ migrate-down:
 	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING=$(GOOSE_DBSTRING) GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose down
 
 test-rabbit-postgres:
-	docker compose -f ./docker-compose.yml down --remove-orphans calendar-postgres calendar-rabbitmq
-	docker compose -f ./docker-compose.yml up -d --wait calendar-postgres calendar-rabbitmq
+	$(COMPOSER) down --remove-orphans calendar-postgres calendar-rabbitmq
+	$(COMPOSER) up -d --wait calendar-postgres calendar-rabbitmq
 
 	# проверка наличия бд
 	@if docker exec $(POSTGRES_CONTAINER) psql -U $(POSTGRES_USER) -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='$(TEST_DB)'" | grep -q 1; then \
@@ -113,18 +121,19 @@ test-rabbit-postgres:
 
 	TEST_CALENDAR_DSN=$(TEST_DBSTRING) TEST_RABBITMQ_DSN=$(TEST_RABBITMQ_DSN) go test -race -count=1 ./internal/...
 
-	docker compose -f ./docker-compose.yml down --remove-orphans calendar-postgres calendar-rabbitmq
+	$(COMPOSER) down --remove-orphans calendar-postgres calendar-rabbitmq
 	
 generate:
 	go generate ./...
 
 up:
-	docker compose -f docker-compose.yml up -d --build --wait
+	$(COMPOSER) up -d --build --wait
 
 down:
-	docker compose -f docker-compose.yml down --remove-orphans
+	$(COMPOSER) down --remove-orphans
 
 integration-tests:
+	$(COMPOSER_TEST) up -d --build --wait $(COMPOSE_TEST_SERVICES)
 	$(COMPOSER_TEST) run --rm --build calendar-integration-tests
 
 .PHONY: build run build-img run-img version test lint

@@ -31,7 +31,7 @@ services:
       timeout: 3s
       retries: 10
 
-  calendar-api:  
+  calendar-api:
     container_name: calendar-api
     build:
       dockerfile: build/package/calendar/Dockerfile
@@ -42,11 +42,16 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8888:7000"
-    env_file:  
-      - .env.test
+    env_file:
       - .env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7000/ >/dev/null || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
 
-  calendar-scheduler:  
+  calendar-scheduler:
     container_name: calendar-scheduler
     build:
       dockerfile: build/package/scheduler/Dockerfile
@@ -57,11 +62,10 @@ services:
         condition: service_healthy
       calendar-rabbitmq:
         condition: service_healthy
-    env_file:     
-      - .env.test
+    env_file:
       - .env
 
-  calendar-sender:  
+  calendar-sender:
     container_name: calendar-sender
     build:
       dockerfile: build/package/sender/Dockerfile
@@ -70,22 +74,21 @@ services:
     depends_on:
       calendar-rabbitmq:
         condition: service_healthy
-    env_file: 
-      - .env.test
+    env_file:
       - .env
 
   calendar-integration-tests:
     container_name: calendar-integration-tests
-    profiles: 
-      - integration-tests      
+    profiles:
+      - integration-tests
     build:
       context: ./
       dockerfile: build/package/integration-tests/Dockerfile
     env_file:
-      - .env.test
+      - .env
     depends_on:
       calendar-api:
-        condition: service_started
+        condition: service_healthy
       calendar-scheduler:
         condition: service_started
       calendar-sender:
