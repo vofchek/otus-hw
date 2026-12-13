@@ -125,10 +125,6 @@ down:
 	docker compose -f docker-compose.yml down --remove-orphans
 
 integration-tests:
-	$(COMPOSER_TEST) down --remove-orphans calendar-integration-tests
-	
-	$(COMPOSER_TEST) up -d --wait calendar-integration-tests
-
-	$(COMPOSER_TEST) down --remove-orphans calendar-integration-tests
+	$(COMPOSER_TEST) run --rm --build calendar-integration-tests
 
 .PHONY: build run build-img run-img version test lint

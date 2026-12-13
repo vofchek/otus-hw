@@ -42,11 +42,9 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8888:7000"
-    env_file: ".env"    
-    environment:
-      - GOOSE_DRIVER=postgres
-      - GOOSE_DBSTRING=postgres://postgres:password@calendar-postgres:5432/backend?sslmode=disable
-      - GOOSE_MIGRATION_DIR=/app/migrations
+    env_file:  
+      - .env.test
+      - .env
 
   calendar-scheduler:  
     container_name: calendar-scheduler
@@ -59,7 +57,9 @@ services:
         condition: service_healthy
       calendar-rabbitmq:
         condition: service_healthy
-    env_file: ".env"
+    env_file:     
+      - .env.test
+      - .env
 
   calendar-sender:  
     container_name: calendar-sender
@@ -70,7 +70,9 @@ services:
     depends_on:
       calendar-rabbitmq:
         condition: service_healthy
-    env_file: ".env"
+    env_file: 
+      - .env.test
+      - .env
 
   calendar-integration-tests:
     container_name: calendar-integration-tests
