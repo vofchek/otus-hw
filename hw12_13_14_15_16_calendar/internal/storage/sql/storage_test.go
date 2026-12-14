@@ -554,3 +554,46 @@ func TestUpdateNotified(t *testing.T) {
 	require.False(t, updated)
 	require.ErrorIs(t, err, storage.ErrNotFound)
 }
+
+func TestUpdateSended(t *testing.T) {
+	if _, exists := os.LookupEnv("TEST_CALENDAR_DSN"); !exists {
+		t.Skip("no TEST_CALENDAR_DSN")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	s := New(os.Getenv("TEST_CALENDAR_DSN"))
+	require.NoError(t, s.Connect(ctx))
+	defer s.Close(ctx)
+	defer func() {
+		require.NoError(t, s.DeleteAll(context.Background()))
+	}()
+
+	event := storage.NewEvent()
+	event.UserID = testUserID
+	event.OnDate = time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+	event.Duration = time.Minute
+	require.NoError(t, s.Add(ctx, *event))
+
+	updated, err := s.UpdateSended(ctx, event.ID)
+	require.NoError(t, err)
+	require.True(t, updated)
+
+	found, err := s.GetByID(ctx, event.ID)
+	require.NoError(t, err)
+	require.True(t, found.IsSended)
+
+	// повторный вызов не должен менять уже установленный флаг
+	updated, err = s.UpdateSended(ctx, event.ID)
+	require.NoError(t, err)
+	require.False(t, updated)
+
+	found, err = s.GetByID(ctx, event.ID)
+	require.NoError(t, err)
+	require.True(t, found.IsSended)
+
+	updated, err = s.UpdateSended(ctx, uuid.NewString())
+	require.False(t, updated)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+}

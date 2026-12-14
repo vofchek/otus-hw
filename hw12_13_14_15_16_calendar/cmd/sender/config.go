@@ -10,13 +10,19 @@ import (
 // Организация конфига в main принуждает нас сужать API компонентов, использовать
 // при их конструировании только необходимые параметры, а также уменьшает вероятность циклической зависимости.
 type Config struct {
-	Logger LoggerConf `mapstructure:"logger"`
-	Queue  QueueConf  `mapstructure:"queue"`
+	Logger  LoggerConf  `mapstructure:"logger"`
+	Queue   QueueConf   `mapstructure:"queue"`
+	Storage StorageConf `mapstructure:"storage"`
 }
 
 type LoggerConf struct {
 	Level  string `mapstructure:"level"`
 	Output string `mapstructure:"output"`
+}
+
+type StorageConf struct {
+	Type string `mapstructure:"type"`
+	DSN  string `mapstructure:"dsn"`
 }
 
 type QueueConf struct {

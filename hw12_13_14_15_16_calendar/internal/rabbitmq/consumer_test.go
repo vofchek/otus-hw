@@ -129,6 +129,8 @@ func (r *stepRecorder) snapshot() []string {
 	return append([]string(nil), r.steps...)
 }
 
+func noopHandler(context.Context, Notification) error { return nil }
+
 func TestNewConsumer(t *testing.T) {
 	t.Parallel()
 
@@ -170,7 +172,7 @@ func TestConsumerConsumeWithoutConnection(t *testing.T) {
 
 	consumer := &Consumer{logg: testLogger{}}
 
-	err := consumer.Consume(context.Background())
+	err := consumer.Consume(context.Background(), noopHandler)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "not connected")
 }
@@ -188,6 +190,8 @@ func TestConsumerClose(t *testing.T) {
 func TestConsumerHandle(t *testing.T) {
 	t.Parallel()
 
+	ctx := context.Background()
+
 	notification := Notification{
 		EventID: "event-1",
 		Title:   "Встреча",
@@ -197,27 +201,33 @@ func TestConsumerHandle(t *testing.T) {
 	validBody, err := json.Marshal(notification)
 	require.NoError(t, err)
 
-	t.Run("valid notification is acked", func(t *testing.T) {
+	t.Run("valid notification is handled and acked", func(t *testing.T) {
 		t.Parallel()
 
 		logg := &captureLogger{}
 		ack := &fakeAcknowledger{}
 		consumer := &Consumer{logg: logg}
 
-		err := consumer.handle(amqp.Delivery{
+		var handled Notification
+		handler := func(_ context.Context, n Notification) error {
+			handled = n
+
+			return nil
+		}
+
+		err := consumer.handle(ctx, amqp.Delivery{
 			Acknowledger: ack,
 			DeliveryTag:  7,
 			Body:         validBody,
-		})
+		}, handler)
 		require.NoError(t, err)
+
+		require.Equal(t, notification, handled)
 
 		require.Len(t, ack.acks, 1)
 		require.Equal(t, uint64(7), ack.acks[0].tag)
 		require.False(t, ack.acks[0].multiple)
 		require.Empty(t, ack.nacks)
-
-		require.True(t, logg.containsInfo("eventId=event-1"))
-		require.True(t, logg.containsInfo(`title="Встреча"`))
 	})
 
 	t.Run("invalid notification is nacked without requeue", func(t *testing.T) {
@@ -227,11 +237,17 @@ func TestConsumerHandle(t *testing.T) {
 		ack := &fakeAcknowledger{}
 		consumer := &Consumer{logg: logg}
 
-		err := consumer.handle(amqp.Delivery{
+		handler := func(context.Context, Notification) error {
+			t.Fatal("handler must not be called for invalid notification")
+
+			return nil
+		}
+
+		err := consumer.handle(ctx, amqp.Delivery{
 			Acknowledger: ack,
 			DeliveryTag:  8,
 			Body:         []byte(`{"eventId":`),
-		})
+		}, handler)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "decode notification")
 
@@ -244,6 +260,32 @@ func TestConsumerHandle(t *testing.T) {
 		require.True(t, logg.containsDebug("[queue message]"))
 	})
 
+	t.Run("handler error is nacked without requeue", func(t *testing.T) {
+		t.Parallel()
+
+		handlerErr := errors.New("handler failed")
+		ack := &fakeAcknowledger{}
+		consumer := &Consumer{logg: testLogger{}}
+
+		handler := func(context.Context, Notification) error {
+			return handlerErr
+		}
+
+		err := consumer.handle(ctx, amqp.Delivery{
+			Acknowledger: ack,
+			DeliveryTag:  9,
+			Body:         validBody,
+		}, handler)
+		require.ErrorIs(t, err, handlerErr)
+		require.Contains(t, err.Error(), "handler error")
+
+		require.Empty(t, ack.acks)
+		require.Len(t, ack.nacks, 1)
+		require.Equal(t, uint64(9), ack.nacks[0].tag)
+		require.False(t, ack.nacks[0].multiple)
+		require.False(t, ack.nacks[0].requeue)
+	})
+
 	t.Run("ack error is returned", func(t *testing.T) {
 		t.Parallel()
 
@@ -251,11 +293,11 @@ func TestConsumerHandle(t *testing.T) {
 		ack := &fakeAcknowledger{ackErr: ackErr}
 		consumer := &Consumer{logg: testLogger{}}
 
-		err := consumer.handle(amqp.Delivery{
+		err := consumer.handle(ctx, amqp.Delivery{
 			Acknowledger: ack,
 			DeliveryTag:  1,
 			Body:         validBody,
-		})
+		}, noopHandler)
 		require.Error(t, err)
 		require.ErrorIs(t, err, ackErr)
 	})
@@ -267,30 +309,36 @@ func TestConsumerHandle(t *testing.T) {
 		ack := &fakeAcknowledger{nackErr: nackErr}
 		consumer := &Consumer{logg: testLogger{}}
 
-		err := consumer.handle(amqp.Delivery{
+		err := consumer.handle(ctx, amqp.Delivery{
 			Acknowledger: ack,
 			DeliveryTag:  1,
 			Body:         []byte(`{"eventId":`),
-		})
+		}, noopHandler)
 		require.Error(t, err)
 		require.ErrorIs(t, err, nackErr)
 		require.Contains(t, err.Error(), "cant nack poisoned message")
 	})
 
-	t.Run("ack happens after logging", func(t *testing.T) {
+	t.Run("ack happens after logging and handling", func(t *testing.T) {
 		t.Parallel()
 
 		recorder := &stepRecorder{}
 		ack := &fakeAcknowledger{onAck: func() { recorder.add("ack") }}
 		consumer := &Consumer{logg: recorder}
 
-		err := consumer.handle(amqp.Delivery{
+		handler := func(context.Context, Notification) error {
+			recorder.add("handle")
+
+			return nil
+		}
+
+		err := consumer.handle(ctx, amqp.Delivery{
 			Acknowledger: ack,
 			DeliveryTag:  1,
 			Body:         validBody,
-		})
+		}, handler)
 		require.NoError(t, err)
-		require.Equal(t, []string{"debug", "info", "ack"}, recorder.snapshot())
+		require.Equal(t, []string{"debug", "handle", "ack"}, recorder.snapshot())
 	})
 }
 
@@ -321,7 +369,17 @@ func TestConsumerConsumeIntegration(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- consumer.Consume(ctx)
+		done <- consumer.Consume(ctx, func(_ context.Context, notification Notification) error {
+			logg.Info(fmt.Sprintf(
+				"notification: eventId=%s, userId=%d, title=%q, onDate=%s",
+				notification.EventID,
+				notification.UserID,
+				notification.Title,
+				notification.OnDate.Format(time.DateTime),
+			))
+
+			return nil
+		})
 	}()
 
 	require.Eventually(t, func() bool {

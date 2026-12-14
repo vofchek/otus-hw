@@ -57,8 +57,10 @@ func (s *Storage) Add(ctx context.Context, event storage.Event) error {
 	_, err := s.conn.Exec(
 		ctx,
 		`
-			INSERT INTO calendar_event(id, title, on_date, duration, description, user_id, notificate_before)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			INSERT INTO calendar_event(
+				id, title, on_date, duration, description, user_id, notificate_before, is_sended
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		`,
 		event.ID,
 		event.Title,
@@ -67,6 +69,7 @@ func (s *Storage) Add(ctx context.Context, event storage.Event) error {
 		event.Description,
 		event.UserID,
 		event.NotificateBefore,
+		event.IsSended,
 	)
 	return err
 }
@@ -91,7 +94,8 @@ func (s *Storage) Update(ctx context.Context, event storage.Event) error {
 				description = $5,
 				user_id = $6,
 				notificate_before = $7,
-				notified_at = $8
+				notified_at = $8,
+				is_sended = $9
 			WHERE id = $1
 		`,
 		event.ID,
@@ -102,6 +106,7 @@ func (s *Storage) Update(ctx context.Context, event storage.Event) error {
 		event.UserID,
 		event.NotificateBefore,
 		event.NotifiedAt,
+		event.IsSended,
 	)
 	return err
 }
@@ -286,6 +291,29 @@ func (s *Storage) UpdateNotified(
 	)
 
 	return r.RowsAffected() != 0, err
+}
+
+// обновление флага отправки события.
+func (s *Storage) UpdateSended(ctx context.Context, eventID string) (updated bool, err error) {
+	if _, err = s.GetByID(ctx, eventID); err != nil {
+		return false, err
+	}
+
+	r, err := s.conn.Exec(
+		ctx,
+		`
+			UPDATE calendar_event
+			SET
+				is_sended = true
+			WHERE id = $1 AND is_sended = false
+		`,
+		eventID,
+	)
+	if err != nil {
+		return false, err
+	}
+
+	return r.RowsAffected() != 0, nil
 }
 
 func (s *Storage) assertEventValid(ctx context.Context, event storage.Event) error {

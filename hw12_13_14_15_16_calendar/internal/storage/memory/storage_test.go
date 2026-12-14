@@ -550,3 +550,96 @@ func TestUpdateNotified(t *testing.T) {
 		require.Contains(t, times, *found.NotifiedAt)
 	})
 }
+
+func TestUpdateSended(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	onDate := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	newEvent := func(s *Storage) *storage.Event {
+		event := storage.NewEvent()
+		event.UserID = testUserID
+		event.OnDate = onDate
+		event.Duration = time.Minute
+		require.NoError(t, s.Add(ctx, *event))
+
+		return event
+	}
+
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+		event := newEvent(s)
+
+		updated, err := s.UpdateSended(ctx, event.ID)
+		require.NoError(t, err)
+		require.True(t, updated)
+
+		found, err := s.GetByID(ctx, event.ID)
+		require.NoError(t, err)
+		require.True(t, found.IsSended)
+	})
+
+	t.Run("not existing event", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+
+		updated, err := s.UpdateSended(ctx, "missing-id")
+		require.False(t, updated)
+		require.ErrorIs(t, err, storage.ErrNotFound)
+	})
+
+	t.Run("already sent event is not updated twice", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+		event := newEvent(s)
+
+		updated, err := s.UpdateSended(ctx, event.ID)
+		require.NoError(t, err)
+		require.True(t, updated)
+
+		updated, err = s.UpdateSended(ctx, event.ID)
+		require.NoError(t, err)
+		require.False(t, updated)
+
+		found, err := s.GetByID(ctx, event.ID)
+		require.NoError(t, err)
+		require.True(t, found.IsSended)
+	})
+
+	t.Run("concurrent updates", func(t *testing.T) {
+		t.Parallel()
+
+		s := New()
+		event := newEvent(s)
+
+		var updatedCount atomic.Int64
+
+		wg := sync.WaitGroup{}
+		for range 10 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+
+				updated, err := s.UpdateSended(ctx, event.ID)
+				assert.NoError(t, err)
+				if updated {
+					updatedCount.Add(1)
+				}
+
+				_, _ = s.GetByID(ctx, event.ID)
+			}()
+		}
+		wg.Wait()
+
+		require.EqualValues(t, 1, updatedCount.Load())
+
+		found, err := s.GetByID(ctx, event.ID)
+		require.NoError(t, err)
+		require.True(t, found.IsSended)
+	})
+}

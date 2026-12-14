@@ -8,9 +8,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/logger"
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/rabbitmq"
+	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/sender"
+	memorystorage "github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage/memory"
+	sqlstorage "github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage/sql"
 )
 
 var configFile string
@@ -22,7 +26,7 @@ func init() {
 }
 
 type EventConsumer interface {
-	Consume(ctx context.Context) error
+	Consume(ctx context.Context, handler rabbitmq.NotificationHandler) error
 	Connect() error
 	Close() error
 }
@@ -61,6 +65,24 @@ func run(config Config, logg *logger.Logger) (int, error) {
 	)
 	defer cancel()
 
+	storage, err := newStorage(config)
+	if err != nil {
+		return codeError, fmt.Errorf("cant create storage, err: %w", err)
+	}
+
+	if err := storage.Connect(ctx); err != nil {
+		return codeError, fmt.Errorf("cant connect storage, err: %w", err)
+	}
+	// закрытие подключения к бд.
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+
+		if err := storage.Close(ctx); err != nil {
+			logg.Error("cant disconnect storage, err: " + err.Error())
+		}
+	}()
+
 	eventConsumer, err := newEventConsumer(config, logg)
 	if err != nil {
 		return codeError, fmt.Errorf("cant create consumer, err: %w", err)
@@ -76,11 +98,28 @@ func run(config Config, logg *logger.Logger) (int, error) {
 		}
 	}()
 
-	if err := eventConsumer.Consume(ctx); err != nil {
-		return codeError, fmt.Errorf("cant consume notifications, err: %w", err)
+	s := sender.New(storage, eventConsumer, logg)
+
+	if err := s.Start(ctx); err != nil {
+		return codeError, fmt.Errorf("cant start scheduler, err: %w", err)
 	}
 
 	return 0, nil
+}
+
+// фабрика хранилища. создаёт storage по коду в конфиге.
+func newStorage(config Config) (sender.Storage, error) {
+	var storage sender.Storage
+	switch config.Storage.Type {
+	case "memory":
+		storage = memorystorage.New()
+	case "sql":
+		storage = sqlstorage.New(config.Storage.DSN)
+	default:
+		return nil, fmt.Errorf("unknown storage type %s", config.Storage.Type)
+	}
+
+	return storage, nil
 }
 
 func newEventConsumer(config Config, logg *logger.Logger) (EventConsumer, error) {

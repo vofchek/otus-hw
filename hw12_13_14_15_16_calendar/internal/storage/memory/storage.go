@@ -189,6 +189,25 @@ func (s *Storage) UpdateNotified(
 	return true, nil
 }
 
+// обновление флага отправки события.
+func (s *Storage) UpdateSended(_ context.Context, eventID string) (updated bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, exists := s.storage[eventID]
+	if !exists {
+		return false, storage.ErrNotFound
+	}
+
+	if e.IsSended {
+		return false, nil
+	}
+
+	e.IsSended = true
+	s.storage[e.ID] = e
+	return true, nil
+}
+
 func (s *Storage) assertEventValid(event *storage.Event) error {
 	if len(event.ID) == 0 {
 		return fmt.Errorf("event id is empty")

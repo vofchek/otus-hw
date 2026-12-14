@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 const consumerTag = "calendar-sender"
+
+type NotificationHandler func(ctx context.Context, notification Notification) error
 
 // Consumer читает уведомления из очереди RabbitMQ.
 type Consumer struct {
@@ -117,7 +118,10 @@ func (c *Consumer) Close() error {
 }
 
 // Consume читает сообщения из очереди до отмены контекста.
-func (c *Consumer) Consume(ctx context.Context) error {
+func (c *Consumer) Consume(
+	ctx context.Context,
+	onNotificationRecieved NotificationHandler,
+) error {
 	if c.ch == nil {
 		return errors.New("rabbitmq channel is not connected")
 	}
@@ -150,14 +154,18 @@ func (c *Consumer) Consume(ctx context.Context) error {
 				return errors.New("rabbitmq deliveries channel closed")
 			}
 
-			if err := c.handle(delivery); err != nil {
+			if err := c.handle(ctx, delivery, onNotificationRecieved); err != nil {
 				c.logg.Error(fmt.Sprintf("failed to handle notification: %v", err))
 			}
 		}
 	}
 }
 
-func (c *Consumer) handle(delivery amqp.Delivery) error {
+func (c *Consumer) handle(
+	ctx context.Context,
+	delivery amqp.Delivery,
+	onNotificationRecieved NotificationHandler,
+) error {
 	c.logg.Debug(fmt.Sprintf(
 		"[queue message] %s",
 		delivery.Body,
@@ -172,13 +180,13 @@ func (c *Consumer) handle(delivery amqp.Delivery) error {
 		return fmt.Errorf("decode notification: %w", decodeErr)
 	}
 
-	c.logg.Info(fmt.Sprintf(
-		"notification: eventId=%s, userId=%d, title=%q, onDate=%s",
-		notification.EventID,
-		notification.UserID,
-		notification.Title,
-		notification.OnDate.Format(time.DateTime),
-	))
+	if handlerErr := onNotificationRecieved(ctx, notification); handlerErr != nil {
+		if nackErr := delivery.Nack(false, false); nackErr != nil {
+			return fmt.Errorf("cant nack unhanled notification: %w", errors.Join(handlerErr, nackErr))
+		}
+
+		return fmt.Errorf("handler error: %w", handlerErr)
+	}
 
 	if err := delivery.Ack(false); err != nil {
 		return fmt.Errorf("ack failed: %w", err)
