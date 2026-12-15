@@ -41,11 +41,16 @@ services:
       calendar-postgres:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8888:7000"
+      - "127.0.0.1:8888:8888"
     env_file:
-      - .env
+      - path: .env
+        required: false
+    environment:
+      GOOSE_DRIVER: ${GOOSE_DRIVER:-postgres}
+      GOOSE_DBSTRING: ${GOOSE_DBSTRING:-postgres://postgres:password@calendar-postgres:5432/backend?sslmode=disable}
+      GOOSE_MIGRATION_DIR: ${GOOSE_MIGRATION_DIR:-/app/migrations}
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7000/ >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8888/ >/dev/null || exit 1"]
       interval: 2s
       timeout: 3s
       retries: 15
@@ -62,8 +67,11 @@ services:
         condition: service_healthy
       calendar-rabbitmq:
         condition: service_healthy
+      calendar-api:
+        condition: service_healthy
     env_file:
-      - .env
+      - path: .env
+        required: false
 
   calendar-sender:
     container_name: calendar-sender
@@ -72,10 +80,15 @@ services:
       context: ./
     image: calendar-sender:latest
     depends_on:
+      calendar-postgres:
+        condition: service_healthy
       calendar-rabbitmq:
         condition: service_healthy
+      calendar-api:
+        condition: service_healthy
     env_file:
-      - .env
+      - path: .env
+        required: false
 
   calendar-integration-tests:
     container_name: calendar-integration-tests
