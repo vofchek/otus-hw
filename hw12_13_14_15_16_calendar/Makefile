@@ -6,7 +6,7 @@ DOCKER_IMG="calendar:develop"
 GIT_HASH := $(shell git log --format="%h" -n 1)
 LDFLAGS := -X main.release="develop" -X main.buildDate=$(shell date -u +%Y-%m-%dT%H:%M:%S) -X main.gitHash=$(GIT_HASH)
 
-GOLANGCI_LINT_VERSION ?= v1.64.8
+GOLANGCI_LINT_VERSION ?= v2.16.0
 
 #Postrges
 POSTGRES_USER ?= postgres
@@ -85,9 +85,12 @@ test:
 	go test -race ./internal/...
 
 install-lint-deps:
-	go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+# установка бинарника как в оф доках, для работы с go 1.27
+	@curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$$(go env GOPATH)/bin" $(GOLANGCI_LINT_VERSION)
+# 	go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-lint: install-lint-deps
+lint: 
+	@command -v golangci-lint >/dev/null 2>&1 || $(MAKE) install-lint-deps
 	golangci-lint run ./...
 
 migrate-up:
@@ -135,5 +138,6 @@ down:
 integration-tests:
 	$(COMPOSER_TEST) up -d --build --wait $(COMPOSE_TEST_SERVICES)
 	$(COMPOSER_TEST) run --rm --build calendar-integration-tests
+	$(COMPOSER_TEST) down --remove-orphans $(COMPOSE_TEST_SERVICES)
 
 .PHONY: build run build-img run-img version test lint

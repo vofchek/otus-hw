@@ -143,10 +143,10 @@ func TestNewConsumer(t *testing.T) {
 		queue      string
 		routingKey string
 	}{
-		{name: "empty url", exchange: "events", queue: "notifications", routingKey: "users.#"},
-		{name: "empty exchange", url: url, queue: "notifications", routingKey: "users.#"},
-		{name: "empty queue", url: url, exchange: "events", routingKey: "users.#"},
-		{name: "empty routing key", url: url, exchange: "events", queue: "notifications"},
+		{name: "empty url", exchange: testExchange, queue: testQueue, routingKey: testRoutingKey},
+		{name: "empty exchange", url: url, queue: testQueue, routingKey: testRoutingKey},
+		{name: "empty queue", url: url, exchange: testExchange, routingKey: testRoutingKey},
+		{name: "empty routing key", url: url, exchange: testExchange, queue: testQueue},
 	}
 
 	for _, tt := range tests {
@@ -194,7 +194,7 @@ func TestConsumerHandle(t *testing.T) {
 
 	notification := Notification{
 		EventID: "event-1",
-		Title:   "Встреча",
+		Title:   testEventTitle,
 		OnDate:  time.Date(2026, time.December, 1, 10, 0, 0, 0, time.UTC),
 		UserID:  42,
 	}
@@ -285,6 +285,21 @@ func TestConsumerHandle(t *testing.T) {
 		require.False(t, ack.nacks[0].multiple)
 		require.False(t, ack.nacks[0].requeue)
 	})
+}
+
+func TestConsumerHandleAckNack(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	notification := Notification{
+		EventID: "event-1",
+		Title:   testEventTitle,
+		OnDate:  time.Date(2026, time.December, 1, 10, 0, 0, 0, time.UTC),
+		UserID:  42,
+	}
+	validBody, err := json.Marshal(notification)
+	require.NoError(t, err)
 
 	t.Run("ack error is returned", func(t *testing.T) {
 		t.Parallel()
@@ -387,12 +402,11 @@ func TestConsumerConsumeIntegration(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 
 	testUserID := 2
-	testTitle := "Встреча"
 	testDate := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 	event := storage.Event{
-		ID:     "event-1",
-		Title:  testTitle,
+		ID:     testEventID1,
+		Title:  testEventTitle,
 		OnDate: testDate,
 		UserID: testUserID,
 	}
@@ -405,7 +419,7 @@ func TestConsumerConsumeIntegration(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 
 	assert.True(t, logg.containsInfo(fmt.Sprintf("userId=%d", testUserID)))
-	assert.True(t, logg.containsInfo(fmt.Sprintf("title=\"%s\"", testTitle)))
+	assert.True(t, logg.containsInfo(fmt.Sprintf("title=\"%s\"", testEventTitle)))
 	assert.True(t, logg.containsInfo(fmt.Sprintf("onDate=%s", testDate.Format(time.DateTime))))
 
 	cancel()

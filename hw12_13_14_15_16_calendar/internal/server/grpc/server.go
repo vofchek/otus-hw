@@ -34,9 +34,9 @@ func NewServer(logger Logger, app Application) *Server {
 }
 
 // address - хост + порт, чтобы не передавть эти данные через контекст.
-func (s *Server) Start(_ context.Context, address string) error {
+func (s *Server) Start(ctx context.Context, address string) error {
 	s.Logger.Info(fmt.Sprintf("Listen on: %s", address))
-	lsn, err := net.Listen("tcp", address)
+	lsn, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
 	if err != nil {
 		return err
 	}

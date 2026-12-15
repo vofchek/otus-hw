@@ -72,7 +72,7 @@ func doRequest(tb testing.TB, env *testEnv, method, path string, userID int, bod
 	raw, err := json.Marshal(body)
 	require.NoError(tb, err)
 
-	req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+	req := httptest.NewRequestWithContext(tb.Context(), method, path, bytes.NewReader(raw))
 	req.Header.Set("User-Agent", "calendar-test")
 	req.Header.Set("X-User-ID", fmt.Sprintf("%d", userID))
 
@@ -279,7 +279,12 @@ func TestIndexHandler(t *testing.T) {
 	env := newTestEnv(t, nil)
 
 	rec := httptest.NewRecorder()
-	env.server.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	env.server.routes().ServeHTTP(rec, httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/",
+		nil,
+	))
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "success")

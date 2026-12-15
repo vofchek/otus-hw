@@ -14,6 +14,14 @@ import (
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage"
 )
 
+const (
+	testExchange   = "events"
+	testEventTitle = "Встреча"
+	testEventID1   = "event-1"
+	testQueue      = "notifications"
+	testRoutingKey = "users.#"
+)
+
 type testLogger struct{}
 
 func (testLogger) Info(string)  {}
@@ -26,7 +34,7 @@ func TestNewPublisher(t *testing.T) {
 	t.Run("empty url", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := NewPublisher(testLogger{}, "", "events")
+		_, err := NewPublisher(testLogger{}, "", testExchange)
 		require.Error(t, err)
 	})
 
@@ -40,7 +48,7 @@ func TestNewPublisher(t *testing.T) {
 	t.Run("valid config", func(t *testing.T) {
 		t.Parallel()
 
-		publisher, err := NewPublisher(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", "events")
+		publisher, err := NewPublisher(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", testExchange)
 		require.NoError(t, err)
 		require.NotNil(t, publisher)
 	})
@@ -79,8 +87,8 @@ func TestPublishIntegration(t *testing.T) {
 
 	onDate := time.Date(2026, time.December, 4, 10, 0, 0, 0, time.UTC)
 	event := storage.Event{
-		ID:               "event-1",
-		Title:            "Встреча",
+		ID:               testEventID1,
+		Title:            testEventTitle,
 		OnDate:           onDate,
 		Duration:         time.Hour,
 		Description:      "длинное описание, которое не нужно рассыльщику",
@@ -120,10 +128,10 @@ func TestPublishMarshalError(t *testing.T) {
 	t.Parallel()
 
 	// ненулевой канал нужен, чтобы Publish дошёл до сериализации уведомления.
-	publisher := &Publisher{ch: &amqp.Channel{}, exchange: "events", logg: testLogger{}}
+	publisher := &Publisher{ch: &amqp.Channel{}, exchange: testExchange, logg: testLogger{}}
 
 	event := storage.Event{
-		ID: "event-1",
+		ID: testEventID1,
 		// time.Time вне диапазона [0, 9999] не сериализуется в JSON.
 		OnDate: time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC),
 	}
@@ -131,13 +139,13 @@ func TestPublishMarshalError(t *testing.T) {
 	err := publisher.Publish(context.Background(), "users.1", event)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "marshal notification")
-	require.Contains(t, err.Error(), "event-1")
+	require.Contains(t, err.Error(), testEventID1)
 }
 
 func TestClosePublisher(t *testing.T) {
 	t.Parallel()
 
-	publisher, err := NewPublisher(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", "events")
+	publisher, err := NewPublisher(testLogger{}, "amqp://guest:guest@127.0.0.1:5672/", testExchange)
 	require.NoError(t, err)
 
 	require.NoError(t, publisher.Close())
@@ -148,12 +156,12 @@ func TestClosePublisher(t *testing.T) {
 func TestPublishErrorsIntegration(t *testing.T) {
 	t.Parallel()
 
-	event := storage.Event{ID: "event-1", UserID: 1}
+	event := storage.Event{ID: testEventID1, UserID: 1}
 
 	t.Run("not connected", func(t *testing.T) {
 		t.Parallel()
 
-		publisher := &Publisher{exchange: "events", logg: testLogger{}}
+		publisher := &Publisher{exchange: testExchange, logg: testLogger{}}
 		err := publisher.Publish(context.Background(), "users.1", event)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "not connected")
@@ -175,7 +183,7 @@ func TestPublishErrorsIntegration(t *testing.T) {
 
 		err = publisher.Publish(context.Background(), "users.1", event)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "event-1")
+		require.Contains(t, err.Error(), testEventID1)
 		require.Contains(t, err.Error(), "users.1")
 	})
 }

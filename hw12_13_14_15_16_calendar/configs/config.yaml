@@ -4,12 +4,12 @@ logger:
 
 storage:
   type: "sql"
-  dsn: "host=localhost port=5435 user=postgres password=password dbname=backend sslmode=disable"
+  dsn: "host=calendar-postgres port=5432 user=postgres password=password dbname=backend sslmode=disable"
 
 server:
-  type: grpc
+  type: http
   host: "127.0.0.1"
-  port: "7000"
+  port: "8888"
 
 scheduler:
   # частота запуска удаления старых записей
@@ -18,7 +18,7 @@ scheduler:
   notify: "1m"
   
 queue:
-  url: "amqp://guest:guest@127.0.0.1:5672/"
+  url: "amqp://guest:guest@calendar-rabbitmq:5672/"
   exchange: "events"
   name: "events.sender"
   routingKey: "users.#"
