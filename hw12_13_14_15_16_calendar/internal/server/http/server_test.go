@@ -132,7 +132,7 @@ func TestCreateHandler(t *testing.T) {
 
 	t.Run("busy date", func(t *testing.T) {
 		rec := doRequest(t, env, http.MethodPost, createPath, testUserID, body)
-		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
 
 		resp := decodeResponse[storage.Event](t, rec)
 		require.False(t, resp.Success)
@@ -225,7 +225,7 @@ func TestDeleteHandler(t *testing.T) {
 
 	t.Run("unknown id", func(t *testing.T) {
 		rec := doRequest(t, env, http.MethodPost, deletePath, eventUserID, DeleteRequest{ID: "missing"})
-		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
 
 		resp := decodeResponse[storage.Event](t, rec)
 		require.False(t, resp.Success)
@@ -240,6 +240,38 @@ func TestDeleteByWrongUserHandler(t *testing.T) {
 	eventID := createEvent(t, env, "to delete", date, eventUserID)
 	rec := doRequest(t, env, http.MethodPost, deletePath, testUserID, DeleteRequest{ID: eventID})
 	require.Equal(t, http.StatusForbidden, rec.Code)
+}
+
+func TestMissingUserIDHeader(t *testing.T) {
+	env := newTestEnv(t, nil)
+
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{method: http.MethodPost, path: createPath},
+		{method: http.MethodPost, path: updatePath},
+		{method: http.MethodPost, path: deletePath},
+		{method: http.MethodGet, path: dayPath},
+		{method: http.MethodGet, path: weekPath},
+		{method: http.MethodGet, path: monthPath},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, bytes.NewReader([]byte("{}")))
+			req.Header.Set("Content-Type", "application/json")
+
+			rec := httptest.NewRecorder()
+			env.server.routes().ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusUnauthorized, rec.Code)
+
+			resp := decodeResponse[any](t, rec)
+			require.False(t, resp.Success)
+			require.Contains(t, resp.Error, ErrUnkonwnUser.Error())
+		})
+	}
 }
 
 func TestGetEventsHandler(t *testing.T) {

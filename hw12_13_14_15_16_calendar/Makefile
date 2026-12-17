@@ -1,7 +1,9 @@
+.DEFAULT_GOAL := build
+
 BIN := "./bin/calendar"
 BIN_SCHEDULER := "./bin/calendar_scheduler"
 BIN_SENDER := "./bin/calendar_sender"
-DOCKER_IMG="calendar:develop"
+DOCKER_IMG := calendar:develop
 
 GIT_HASH := $(shell git log --format="%h" -n 1)
 LDFLAGS := -X main.release="develop" -X main.buildDate=$(shell date -u +%Y-%m-%dT%H:%M:%S) -X main.gitHash=$(GIT_HASH)
@@ -136,8 +138,13 @@ down:
 	$(COMPOSER) down --remove-orphans
 
 integration-tests:
-	$(COMPOSER_TEST) up -d --build --wait $(COMPOSE_TEST_SERVICES)
-	$(COMPOSER_TEST) run --rm --build calendar-integration-tests
-	$(COMPOSER_TEST) down --remove-orphans $(COMPOSE_TEST_SERVICES)
+	$(COMPOSER_TEST) up -d --build --wait $(COMPOSE_TEST_SERVICES) || { \
+		$(COMPOSER_TEST) down --remove-orphans $(COMPOSE_TEST_SERVICES); exit 1; \
+	}
+	$(COMPOSER_TEST) run --rm --build calendar-integration-tests; status=$$?; \
+	$(COMPOSER_TEST) down --remove-orphans $(COMPOSE_TEST_SERVICES); \
+	exit $$status
 
-.PHONY: build run build-img run-img version test lint
+.PHONY: run-postgres run-rabbit build run build-img run-img version test \
+	install-lint-deps lint migrate-up migrate-down test-rabbit-postgres \
+	generate up down integration-tests

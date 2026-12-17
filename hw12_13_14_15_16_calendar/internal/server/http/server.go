@@ -14,6 +14,8 @@ import (
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage"
 )
 
+var ErrUnkonwnUser = errors.New("no userID in X-User-ID header")
+
 type Server struct {
 	Logger Logger
 	App    Application
@@ -167,9 +169,23 @@ func writeResponse(w http.ResponseWriter, data any, err error) {
 	var resp Response
 	if err != nil {
 		resp = Response{Success: false, Error: err.Error()}
-		if errors.Is(err, app.ErrAccessDenied) {
+		switch {
+		case errors.Is(err, app.ErrAccessDenied):
 			w.WriteHeader(http.StatusForbidden)
-		} else {
+		case errors.Is(err, storage.ErrNotFound):
+			w.WriteHeader(http.StatusBadRequest)
+		case errors.Is(err, storage.ErrUserIDRequired):
+			w.WriteHeader(http.StatusBadRequest)
+		case errors.Is(err, storage.ErrOnDateRequired):
+			w.WriteHeader(http.StatusBadRequest)
+		case errors.Is(err, storage.ErrDateBusy):
+			w.WriteHeader(http.StatusBadRequest)
+		case errors.Is(err, storage.ErrDurationRequired):
+			w.WriteHeader(http.StatusBadRequest)
+		case errors.Is(err, ErrUnkonwnUser):
+			w.WriteHeader(http.StatusUnauthorized)
+
+		default:
 			w.WriteHeader(http.StatusInternalServerError)
 		}
 	} else {
@@ -189,7 +205,7 @@ func writeResponse(w http.ResponseWriter, data any, err error) {
 func getUserID(r *http.Request) (int, error) {
 	rawUserID := r.Header.Get("X-User-ID")
 	if rawUserID == "" {
-		return 0, errors.New("no userID in X-User-ID header")
+		return 0, ErrUnkonwnUser
 	}
 
 	return strconv.Atoi(rawUserID)
@@ -210,8 +226,7 @@ func (s *Server) createHandler(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := getUserID(r)
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("unknown user"))
+		writeResponse(w, nil, err)
 		return
 	}
 
@@ -250,8 +265,7 @@ type UpdateRequest struct {
 func (s *Server) updateHandler(w http.ResponseWriter, r *http.Request) {
 	userID, err := getUserID(r)
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("unknown user"))
+		writeResponse(w, nil, err)
 		return
 	}
 
@@ -288,8 +302,7 @@ type DeleteRequest struct {
 func (s *Server) deleteHandler(w http.ResponseWriter, r *http.Request) {
 	userID, err := getUserID(r)
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("unknown user"))
+		writeResponse(w, nil, err)
 		return
 	}
 
@@ -319,8 +332,7 @@ func (s *Server) getOnDateHandler(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := getUserID(r)
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("unknown user"))
+		writeResponse(w, nil, err)
 		return
 	}
 
@@ -345,8 +357,7 @@ func (s *Server) getOnWeekHandler(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := getUserID(r)
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("unknown user"))
+		writeResponse(w, nil, err)
 		return
 	}
 
@@ -371,8 +382,7 @@ func (s *Server) getOnMonthHandler(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := getUserID(r)
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("unknown user"))
+		writeResponse(w, nil, err)
 		return
 	}
 

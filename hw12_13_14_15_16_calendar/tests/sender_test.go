@@ -86,7 +86,9 @@ var _ = Describe("sender", func() {
 		event := storageEvent.NewEvent()
 		event.UserID = 2
 		event.Title = "Встреча"
-		event.OnDate = time.Now().UTC().Truncate(time.Second)
+		// Событие в будущем, чтобы фоновый calendar-scheduler (NOTIFY=2s)
+		// не опубликовал его раньше ручной публикации в тесте.
+		event.OnDate = time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 		event.Duration = 30 * time.Second
 		event.NotificateBefore = time.Minute
 

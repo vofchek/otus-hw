@@ -98,7 +98,7 @@ services:
       context: ./
       dockerfile: build/package/integration-tests/Dockerfile
     env_file:
-      - .env
+      - .env.test
     depends_on:
       calendar-api:
         condition: service_healthy
