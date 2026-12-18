@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/viper"
 )
@@ -32,12 +33,25 @@ type StorageConf struct {
 	DSN  string `mapstructure:"dsn"`
 }
 
+type Queue struct {
+	Host string `mapstructure:"host"`
+	Port string `mapstructure:"port"`
+}
+
 func NewConfig() Config {
 	return Config{}
 }
 
 func (c *Config) ParseFile(configPath string) error {
 	viper.SetConfigFile(configPath)
+
+	// префикс, чтобы не пересекаться с чужими переменными
+	viper.SetEnvPrefix("CALENDAR")
+	// ключ storage.dsn -> CALENDAR_STORAGE_DSN
+	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	// разрешить подхват env для ключей из конфига
+	viper.AutomaticEnv()
+
 	if err := viper.ReadInConfig(); err != nil {
 		return err
 	}

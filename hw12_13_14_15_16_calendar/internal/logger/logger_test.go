@@ -18,6 +18,11 @@ func TestLogger(t *testing.T) {
 		LogFn func(logger *Logger, msg string)
 	}{
 		{
+			"debug method",
+			"debug",
+			func(logger *Logger, msg string) { logger.Debug(msg) },
+		},
+		{
 			"info method",
 			"info",
 			func(logger *Logger, msg string) { logger.Info(msg) },

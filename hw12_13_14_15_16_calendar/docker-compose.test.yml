@@ -1,0 +1,59 @@
+# Override для интеграционных тестов.
+# Запуск:
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml --profile integration-tests ...
+services:
+  # В dev-режиме отдельная БД не нужна: backend создаётся через POSTGRES_DB.
+  # Для тестов создаём backend_test рядом с backend.
+  calendar-postgres-init:
+    container_name: calendar-postgres-init
+    image: postgres:19
+    depends_on:
+      calendar-postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-password}
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_NAME: backend_test
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        psql -h calendar-postgres -U "$$DB_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$$DB_NAME'" | grep -q 1 \
+          || psql -h calendar-postgres -U "$$DB_USER" -d postgres -c "CREATE DATABASE \"$$DB_NAME\""
+
+  calendar-api:
+    env_file:
+      - .env.test
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: postgres://postgres:password@calendar-postgres:5432/backend_test?sslmode=disable
+      GOOSE_MIGRATION_DIR: /app/migrations
+    depends_on:
+      calendar-postgres-init:
+        condition: service_completed_successfully
+
+  calendar-scheduler:
+    env_file:
+      - .env.test
+    depends_on:
+      calendar-postgres-init:
+        condition: service_completed_successfully
+
+  calendar-sender:
+    env_file:
+      - .env.test
+
+  calendar-integration-tests:
+    env_file:
+      - .env.test
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: postgres://postgres:password@calendar-postgres:5432/backend_test?sslmode=disable
+      GOOSE_MIGRATION_DIR: /app/migrations
+      TEST_DB: backend_test
+      TEST_DB_ADMIN_DSN: postgres://postgres:password@calendar-postgres:5432/postgres?sslmode=disable
+      TEST_CALENDAR_DSN: postgres://postgres:password@calendar-postgres:5432/backend_test?sslmode=disable
+      TEST_RABBITMQ_DSN: amqp://guest:guest@calendar-rabbitmq:5672/
+      CALENDAR_API_URL: http://calendar-api:8888
+    depends_on:
+      calendar-postgres-init:
+        condition: service_completed_successfully

@@ -24,7 +24,7 @@ var configFile string
 const codeError = 1
 
 func init() {
-	flag.StringVar(&configFile, "config", "/etc/calendar/config.toml", "Path to configuration file")
+	flag.StringVar(&configFile, "config", "./config.toml", "Path to configuration file")
 }
 
 type Server interface {

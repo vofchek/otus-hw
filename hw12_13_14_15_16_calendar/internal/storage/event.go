@@ -23,6 +23,8 @@ type Event struct {
 	Description      string        `db:"description" json:"description"`
 	UserID           int           `db:"user_id" json:"userId"`
 	NotificateBefore time.Duration `db:"notificate_before" json:"notificateBefore"`
+	NotifiedAt       *time.Time    `db:"notified_at" json:"notifiedAt"`
+	IsSended         bool          `db:"is_sended" json:"isSended"`
 }
 
 func NewEvent() *Event {

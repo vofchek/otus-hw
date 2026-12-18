@@ -103,7 +103,7 @@ func (a *App) DeleteEvent(ctx context.Context, userID int, id string) error {
 }
 
 func (a *App) GetOnDate(ctx context.Context, userID int, date time.Time) ([]storage.Event, error) {
-	from := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
+	from := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 1).Add(-1 * time.Nanosecond)
 	return a.storage.GetByPeriod(ctx, userID, from, to)
 }
