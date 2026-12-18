@@ -293,7 +293,7 @@ var _ = Describe("testing errors", func() {
 
 		Expect(resp.StatusCode).To(Equal(http.StatusUnauthorized))
 		Expect(respObject.Success).To(BeFalse())
-		Expect(respObject.Error).To(ContainSubstring(internalhttp.ErrUnkonwnUser.Error()))
+		Expect(respObject.Error).To(ContainSubstring(internalhttp.ErrUnknownUser.Error()))
 
 		events, err := realStorage.GetByPeriod(context.Background(), userID, date, date.Add(time.Hour))
 		Expect(err).To(BeNil(), "error on checking events in db")

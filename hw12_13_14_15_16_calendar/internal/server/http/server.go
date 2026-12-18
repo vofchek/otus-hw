@@ -14,7 +14,7 @@ import (
 	"github.com/vofchek/otus-hw/hw12_13_14_15_calendar/internal/storage"
 )
 
-var ErrUnkonwnUser = errors.New("no userID in X-User-ID header")
+var ErrUnknownUser = errors.New("no userID in X-User-ID header")
 
 type Server struct {
 	Logger Logger
@@ -182,7 +182,7 @@ func writeResponse(w http.ResponseWriter, data any, err error) {
 			w.WriteHeader(http.StatusBadRequest)
 		case errors.Is(err, storage.ErrDurationRequired):
 			w.WriteHeader(http.StatusBadRequest)
-		case errors.Is(err, ErrUnkonwnUser):
+		case errors.Is(err, ErrUnknownUser):
 			w.WriteHeader(http.StatusUnauthorized)
 
 		default:
@@ -205,10 +205,15 @@ func writeResponse(w http.ResponseWriter, data any, err error) {
 func getUserID(r *http.Request) (int, error) {
 	rawUserID := r.Header.Get("X-User-ID")
 	if rawUserID == "" {
-		return 0, ErrUnkonwnUser
+		return 0, ErrUnknownUser
 	}
 
-	return strconv.Atoi(rawUserID)
+	ID, err := strconv.Atoi(rawUserID)
+	if err != nil {
+		return 0, errors.Join(err, ErrUnknownUser)
+	}
+
+	return ID, nil
 }
 
 // обработчик создания.

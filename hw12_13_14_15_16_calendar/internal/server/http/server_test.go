@@ -269,7 +269,7 @@ func TestMissingUserIDHeader(t *testing.T) {
 
 			resp := decodeResponse[any](t, rec)
 			require.False(t, resp.Success)
-			require.Contains(t, resp.Error, ErrUnkonwnUser.Error())
+			require.Contains(t, resp.Error, ErrUnknownUser.Error())
 		})
 	}
 }
