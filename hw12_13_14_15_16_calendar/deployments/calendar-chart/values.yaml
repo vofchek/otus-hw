@@ -1,0 +1,88 @@
+# PostgreSQL configuration
+postgresql:
+  enabled: true
+  image:
+    repository: postgres
+    tag: "19"
+    pullPolicy: IfNotPresent
+  auth:
+    username: postgres
+    password: password
+    database: backend
+  service:
+    port: 5432
+  persistence:
+    enabled: true
+    size: 1Gi
+  resources: {}
+
+# RabbitMQ configuration
+rabbitmq:
+  enabled: true
+  image:
+    repository: rabbitmq
+    tag: "4-management"
+    pullPolicy: IfNotPresent
+  auth:
+    username: guest
+    password: guest
+  service:
+    amqpPort: 5672
+    managementPort: 15672
+  persistence:
+    enabled: true
+    size: 1Gi
+  resources: {}
+
+# Calendar API configuration
+api:
+  replicaCount: 1
+  image:
+    repository: calendar-api
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8888
+  env:
+    GOOSE_DRIVER: postgres
+    GOOSE_MIGRATION_DIR: /app/migrations
+  resources: {}
+  nodeSelector: {}
+  affinity: {}
+
+# Calendar Scheduler configuration
+scheduler:
+  replicaCount: 1
+  image:
+    repository: calendar-scheduler
+    tag: latest
+    pullPolicy: IfNotPresent
+  resources: {}
+  nodeSelector: {}
+  affinity: {}
+
+# Calendar Sender configuration
+sender:
+  replicaCount: 1
+  image:
+    repository: calendar-sender
+    tag: latest
+    pullPolicy: IfNotPresent
+  resources: {}
+  nodeSelector: {}
+  affinity: {}
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: calendar.local
+      paths:
+        - path: /
+          pathType: Prefix
+          service: api
+          port: 8888
+  tls: []

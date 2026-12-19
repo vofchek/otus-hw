@@ -1,0 +1,6 @@
+.git/
+.gitignore
+*.tgz
+.vscode
+logs/
+bin/
