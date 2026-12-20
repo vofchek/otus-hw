@@ -48,8 +48,6 @@ api:
     GOOSE_DRIVER: postgres
     GOOSE_MIGRATION_DIR: /app/migrations
   resources: {}
-  nodeSelector: {}
-  affinity: {}
 
 # Calendar Scheduler configuration
 scheduler:
@@ -59,8 +57,6 @@ scheduler:
     tag: latest
     pullPolicy: IfNotPresent
   resources: {}
-  nodeSelector: {}
-  affinity: {}
 
 # Calendar Sender configuration
 sender:
@@ -70,8 +66,6 @@ sender:
     tag: latest
     pullPolicy: IfNotPresent
   resources: {}
-  nodeSelector: {}
-  affinity: {}
 
 # Ingress configuration
 ingress:
@@ -84,5 +78,4 @@ ingress:
         - path: /
           pathType: Prefix
           service: api
-          port: 8888
   tls: []

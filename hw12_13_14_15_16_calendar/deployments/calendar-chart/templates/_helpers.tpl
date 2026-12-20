@@ -49,13 +49,3 @@ app.kubernetes.io/name: {{ include "calendar-chart.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
-{{/*
-Create the name of the service account to use
-*/}}
-{{- define "calendar-chart.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create }}
-{{- default (include "calendar-chart.fullname" .) .Values.serviceAccount.name }}
-{{- else }}
-{{- default "default" .Values.serviceAccount.name }}
-{{- end }}
-{{- end }}

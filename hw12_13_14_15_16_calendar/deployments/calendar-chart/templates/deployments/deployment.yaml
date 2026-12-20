@@ -35,15 +35,23 @@ spec:
           imagePullPolicy: {{ .Values.api.image.pullPolicy }}
           ports:
             - name: http
-              containerPort: 8888
+              containerPort: {{ .Values.api.service.port }}
               protocol: TCP
           env:
+            - name: STORAGE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "calendar-chart.fullname" . }}-secret
+                  key: postgres-password
             - name: GOOSE_DRIVER
               value: {{ .Values.api.env.GOOSE_DRIVER | quote }}
             - name: GOOSE_MIGRATION_DIR
               value: {{ .Values.api.env.GOOSE_MIGRATION_DIR | quote }}
             - name: GOOSE_DBSTRING
-              value: "postgres://{{ .Values.postgresql.auth.username }}:{{ .Values.postgresql.auth.password }}@{{ include "calendar-chart.fullname" . }}-postgres:{{ .Values.postgresql.service.port }}/{{ .Values.postgresql.auth.database }}?sslmode=disable"
+              value: "postgres://{{ .Values.postgresql.auth.username }}:$(STORAGE_PASSWORD)@{{ include "calendar-chart.fullname" . }}-postgres:{{ .Values.postgresql.service.port }}/{{ .Values.postgresql.auth.database }}?sslmode=disable"
+            - name: CALENDAR_STORAGE_DSN
+              value: "postgres://{{ .Values.postgresql.auth.username }}:$(STORAGE_PASSWORD)@{{ include "calendar-chart.fullname" . }}-postgres:{{ .Values.postgresql.service.port }}/{{ .Values.postgresql.auth.database }}?sslmode=disable"
+
           volumeMounts:
             - name: config
               mountPath: /etc/calendar
@@ -116,6 +124,21 @@ spec:
               mountPath: /etc/calendar
           resources:
             {{- toYaml .Values.scheduler.resources | nindent 12 }}
+          env:
+            - name: STORAGE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "calendar-chart.fullname" . }}-secret
+                  key: postgres-password
+            - name: CALENDAR_STORAGE_DSN
+              value: "postgres://{{ .Values.postgresql.auth.username }}:$(STORAGE_PASSWORD)@{{ include "calendar-chart.fullname" . }}-postgres:{{ .Values.postgresql.service.port }}/{{ .Values.postgresql.auth.database }}?sslmode=disable"
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "calendar-chart.fullname" . }}-secret
+                  key: rabbitmq-password
+            - name: CALENDAR_QUEUE_URL
+              value: "amqp://{{ .Values.rabbitmq.auth.username }}:$(RABBITMQ_PASSWORD)@{{ include "calendar-chart.fullname" . }}-rabbitmq:{{ .Values.rabbitmq.service.amqpPort }}/"
       volumes:
         - name: config
           configMap:
@@ -171,6 +194,21 @@ spec:
               mountPath: /etc/calendar
           resources:
             {{- toYaml .Values.sender.resources | nindent 12 }}
+          env:
+            - name: STORAGE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "calendar-chart.fullname" . }}-secret
+                  key: postgres-password
+            - name: CALENDAR_STORAGE_DSN
+              value: "postgres://{{ .Values.postgresql.auth.username }}:$(STORAGE_PASSWORD)@{{ include "calendar-chart.fullname" . }}-postgres:{{ .Values.postgresql.service.port }}/{{ .Values.postgresql.auth.database }}?sslmode=disable"
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "calendar-chart.fullname" . }}-secret
+                  key: rabbitmq-password
+            - name: CALENDAR_QUEUE_URL
+              value: "amqp://{{ .Values.rabbitmq.auth.username }}:$(RABBITMQ_PASSWORD)@{{ include "calendar-chart.fullname" . }}-rabbitmq:{{ .Values.rabbitmq.service.amqpPort }}/"
       volumes:
         - name: config
           configMap:

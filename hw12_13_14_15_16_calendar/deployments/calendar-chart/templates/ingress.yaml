@@ -33,7 +33,7 @@ spec:
               service:
                 name: {{ include "calendar-chart.fullname" $ }}-{{ .service }}
                 port:
-                  number: {{ .port }}
+                  number: {{ $.Values.api.service.port }}
           {{- end }}
     {{- end }}
 {{- end }}
