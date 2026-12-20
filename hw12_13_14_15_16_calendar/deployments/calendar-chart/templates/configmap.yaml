@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "calendar-chart.fullname" . }}-config
+  labels:
+    {{- include "calendar-chart.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    logger:
+      level: "DEBUG"
+      output: "logs/calendar.log"
+    storage:
+      type: "sql"
+      dsn: "host={{ include "calendar-chart.fullname" . }}-postgres port={{ .Values.postgresql.service.port }} user={{ .Values.postgresql.auth.username }} dbname={{ .Values.postgresql.auth.database }} sslmode=disable"
+    server:
+      type: http
+      host: "0.0.0.0"
+      port: "{{ .Values.api.service.port }}"
+    scheduler:
+      deleteOld: "24h"
+      notify: "1m"
+    queue:
+      url: "amqp://{{ .Values.rabbitmq.auth.username }}@{{ include "calendar-chart.fullname" . }}-rabbitmq:{{ .Values.rabbitmq.service.amqpPort }}/"
+      exchange: "events"
+      name: "events.sender"
+      routingKey: "users.#"
